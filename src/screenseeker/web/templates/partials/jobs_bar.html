@@ -14,6 +14,13 @@
           hx-post="/jobs/refresh" hx-target="#job-panel" hx-swap="outerHTML">
       <button type="submit">Refresh availability</button>
     </form>
+
+    {# Ignores the cache TTL: "Refresh" skips films checked recently. #}
+    <form method="post" action="/jobs/refresh"
+          hx-post="/jobs/refresh" hx-target="#job-panel" hx-swap="outerHTML">
+      <input type="hidden" name="force" value="true">
+      <button type="submit">Re-check all films</button>
+    </form>
   </div>
 
   {% if latest_job %}

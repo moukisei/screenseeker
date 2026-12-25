@@ -465,8 +465,9 @@ class TestQueryCost:
         assert len(films) == 5
         assert total == 20
         # Filtering does not add a query per axis; the offer counts and the
-        # member chips stay one grouped SELECT each.
-        assert len(statements) <= 4, f"got {len(statements)} queries"
+        # member chips stay one grouped SELECT each. The provider filter adds
+        # one, to resolve which stored names it means.
+        assert len(statements) <= 5, f"got {len(statements)} queries"
 
     def test_the_page_query_carries_its_own_limit(self, test_session):
         for i in range(10):

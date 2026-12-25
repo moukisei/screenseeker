@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from .. import settings, user_config
+from ..enrichers.provider_names import provider_key
 from ..enrichers.tmdb_enricher import TMDBEnricher
 from ..enrichers.watch_strategy import WatchOption, WatchStrategy
 from ..exceptions import ConfigurationError, JobAlreadyRunning, TMDBNotFoundError
@@ -131,9 +132,9 @@ def _member_ids(values: Optional[list[str]]) -> tuple[int, ...]:
 
 
 def _owned_providers(profile: dict) -> set[str]:
-    """Every provider name configured on any subscription, case-folded for matching."""
+    """The key of every provider name configured on any subscription."""
     return {
-        name.casefold()
+        provider_key(name)
         for sub in profile.get("subscriptions", [])
         for name in sub.get("provider_names", [])
     }
@@ -149,21 +150,12 @@ def _split_providers_by_ownership(
     hunt through.
 
     `all_providers` already comes back alphabetical (facets() sorts it), so
-    each returned list stays alphabetical too. A provider matches "owned" on
-    a case-insensitive substring either way, the same fuzziness the watch
-    strategy itself uses for reseller names (e.g. a config listing "Netflix"
-    still marks a facet value of "Netflix Standard with Ads" as owned).
+    each returned list stays alphabetical too. "Owned" means what it means to
+    the watch strategy: the same provider key.
     """
     owned = _owned_providers(profile)
-    if not owned:
-        return [], all_providers
-
-    def is_owned(provider: str) -> bool:
-        folded = provider.casefold()
-        return any(o in folded or folded in o for o in owned)
-
-    owned_providers = [p for p in all_providers if is_owned(p)]
-    other_providers = [p for p in all_providers if not is_owned(p)]
+    owned_providers = [p for p in all_providers if provider_key(p) in owned]
+    other_providers = [p for p in all_providers if provider_key(p) not in owned]
     return owned_providers, other_providers
 
 
@@ -530,9 +522,13 @@ def stale_view(
     response_class=HTMLResponse,
     dependencies=[Depends(require_user)],
 )
-async def start_job(request: Request, kind: JobKind, db: DbSession) -> Response:
+async def start_job(
+    request: Request, kind: JobKind, db: DbSession, force: bool = Form(False)
+) -> Response:
     """
     Enqueue a sync or refresh, or refuse because one is already running.
+
+    `force` makes a refresh re-fetch every film, ignoring the cache TTL.
 
     A refusal is a 409 carrying the running job's panel as its body, so the
     page shows what is already in flight rather than a dead-end error. The
@@ -544,7 +540,7 @@ async def start_job(request: Request, kind: JobKind, db: DbSession) -> Response:
     runner = request.app.state.job_runner
 
     try:
-        job = await runner.submit(kind)
+        job = await runner.submit(kind, force=force)
     except JobAlreadyRunning as refusal:
         running = jobs.get(db, refusal.job_id)
         return render(
@@ -597,6 +593,7 @@ def profile_form(request: Request, db: DbSession, error: Optional[str] = None) -
             "form": profile_service.load_form(),
             "household": member_service.list_members(db),
             "member_error": error,
+            "latest_job": jobs.latest(db),
         },
     )
 

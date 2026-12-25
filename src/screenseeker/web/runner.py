@@ -66,7 +66,7 @@ class JobRunner:
         with closing(self._session()) as session:
             return jobs.reap_orphans(session)
 
-    async def submit(self, kind: str) -> JobOut:
+    async def submit(self, kind: str, *, force: bool = False) -> JobOut:
         """
         Claim a job and start it, or raise JobAlreadyRunning.
 
@@ -76,7 +76,7 @@ class JobRunner:
         with closing(self._session()) as session:
             job = jobs.claim(session, kind)
 
-        task = asyncio.create_task(asyncio.to_thread(self._work, job.id, kind))
+        task = asyncio.create_task(asyncio.to_thread(self._work, job.id, kind, force))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -84,10 +84,8 @@ class JobRunner:
 
     # --- Worker side. Everything below runs in a thread, not on the loop. ---
 
-    def _work(self, job_id: int, kind: str) -> None:
+    def _work(self, job_id: int, kind: str, force: bool = False) -> None:
         """Entry point for the worker thread. Never raises."""
-        handlers = {"sync": self._run_sync, "refresh": self._run_refresh}
-
         with closing(self._session()) as job_session:
             try:
                 # Tolerated rather than required: the household lives in the
@@ -99,7 +97,10 @@ class JobRunner:
                     logger.warning(f"No usable config for job {job_id} ({kind}): {exc}")
                     cfg = {}
 
-                handlers[kind](job_id, job_session, cfg)
+                if kind == "sync":
+                    self._run_sync(job_id, job_session, cfg)
+                else:
+                    self._run_refresh(job_id, job_session, cfg, force=force)
             except Exception as exc:  # noqa: BLE001 - recorded on the job row
                 logger.exception(f"Job {job_id} ({kind}) failed")
                 try:
@@ -124,12 +125,14 @@ class JobRunner:
 
         return report
 
-    def _run_refresh(self, job_id: int, job_session: Session, cfg: dict) -> None:
+    def _run_refresh(
+        self, job_id: int, job_session: Session, cfg: dict, *, force: bool = False
+    ) -> None:
         jobs.start(job_session, job_id, message="Looking for films that need a refresh…")
         enricher = build_enricher(cfg)
 
         with closing(self._session()) as work:
-            films, _ = enrichment.select_stale(work, days=settings.CACHE_TTL_DAYS)
+            films, _ = enrichment.select_stale(work, days=0 if force else settings.CACHE_TTL_DAYS)
 
             if not films:
                 jobs.finish(

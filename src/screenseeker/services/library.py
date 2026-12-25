@@ -19,6 +19,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from .. import settings
 from ..database.models import Film, Member, StreamingOffer, WatchlistEntry
+from ..enrichers.provider_names import fold, provider_key
 from ..logger import get_logger
 from .models import FilmDetail, FilmSummary, MemberRef, OfferOut
 
@@ -388,7 +389,20 @@ def sort_order(key: str, direction: Optional[str] = None) -> tuple:
     return tuple(clauses)
 
 
-def _offer_predicate(filters: LibraryFilter):
+def _provider_names_matching(session: Session, wanted: str) -> list[str]:
+    """
+    Stored provider names the filter text refers to.
+
+    Partial matches count, so "Netflix" also finds "Netflix basic with Ads"
+    and half-typed text still works. Matched in Python: SQL cannot fold
+    "Disneyplus" and "Disney Plus" together.
+    """
+    folded, key = fold(wanted), provider_key(wanted)
+    names = session.scalars(select(StreamingOffer.provider_name).distinct())
+    return [n for n in names if (folded and folded in fold(n)) or (key and key in provider_key(n))]
+
+
+def _offer_predicate(filters: LibraryFilter, provider_names: list[str]):
     """
     One correlated EXISTS over streaming_offers, covering every offer axis.
 
@@ -403,9 +417,7 @@ def _offer_predicate(filters: LibraryFilter):
     conditions: list = []
 
     if filters.provider:
-        # Substring match: TMDB names providers "Netflix basic with Ads",
-        # "Amazon Prime Video", and so on.
-        conditions.append(StreamingOffer.provider_name.ilike(f"%{filters.provider}%"))
+        conditions.append(StreamingOffer.provider_name.in_(provider_names))
     if filters.country:
         conditions.append(StreamingOffer.country_code == filters.country.upper())
     if filters.offer_type:
@@ -454,7 +466,7 @@ IS_WANTED = (
 )
 
 
-def _narrow(query, filters: LibraryFilter):
+def _narrow(query, filters: LibraryFilter, provider_names: list[str]):
     """Apply every active filter. Shared by the count and the page."""
     # Unconditional: films nobody lists are not part of the library.
     query = query.filter(IS_WANTED)
@@ -471,7 +483,7 @@ def _narrow(query, filters: LibraryFilter):
             )
         )
 
-    predicate = _offer_predicate(filters)
+    predicate = _offer_predicate(filters, provider_names)
     if predicate is not None:
         query = query.filter(predicate)
 
@@ -543,10 +555,13 @@ def list_films(
     filters = filters or LibraryFilter()
     order = sort_order(sort, direction)
 
-    total = _narrow(session.query(func.count(Film.id)), filters).scalar() or 0
+    # Resolved once, shared by the count and the page.
+    names = _provider_names_matching(session, filters.provider) if filters.provider else []
+
+    total = _narrow(session.query(func.count(Film.id)), filters, names).scalar() or 0
 
     films = (
-        _narrow(session.query(Film), filters)
+        _narrow(session.query(Film), filters, names)
         # Films sharing a sort value would otherwise be free to swap places
         # between pages, so a row can appear twice or not at all.
         .order_by(*order, Film.id.asc())

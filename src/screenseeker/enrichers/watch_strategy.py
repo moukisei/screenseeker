@@ -1,4 +1,3 @@
-from difflib import SequenceMatcher
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -6,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from screenseeker.logger import get_logger
 
 from ..enrichers.enrichment_models import EnrichmentResult, StreamingOffer
+from .provider_names import provider_key
 
 logger = get_logger(__name__)
 
@@ -78,59 +78,26 @@ class WatchStrategyAnalyzer:
         )
 
     def _build_provider_mappings(self):
-        """Build provider name mappings for fuzzy matching."""
-        self.owned_providers = {}  # normalized_name -> subscription_info
+        """Map each owned provider's key to its subscription."""
+        self.owned_providers = {}  # provider_key -> subscription_info
 
         for sub in self.subscriptions:
             for provider_name in sub["provider_names"]:
-                normalized = provider_name.lower().strip()
-                self.owned_providers[normalized] = sub
+                self.owned_providers[provider_key(provider_name)] = sub
 
             # Add bundle providers if applicable
             if "bundle_includes" in sub:
                 for bundle_provider in sub["bundle_includes"]:
-                    normalized = bundle_provider.lower().strip()
                     # Mark as bundle with parent info
-                    self.owned_providers[normalized] = {
+                    self.owned_providers[provider_key(bundle_provider)] = {
                         **sub,
                         "is_bundle": True,
                         "bundle_parent": sub["provider_names"][0],
                     }
 
-    def _fuzzy_match_provider(self, tmdb_provider: str) -> Optional[dict]:
-        """
-        Fuzzy match TMDB provider name to owned subscription.
-
-        Args:
-            tmdb_provider: Provider name from TMDB
-
-        Returns:
-            Subscription info dict or None
-        """
-        tmdb_normalized = tmdb_provider.lower().strip()
-
-        # Try exact match first
-        if tmdb_normalized in self.owned_providers:
-            return self.owned_providers[tmdb_normalized]
-
-        # Try fuzzy matching with threshold
-        best_match = None
-        best_score = 0.0
-        threshold = 0.8  # 80% similarity required
-
-        for owned_name, sub_info in self.owned_providers.items():
-            similarity = SequenceMatcher(None, tmdb_normalized, owned_name).ratio()
-
-            if similarity > best_score and similarity >= threshold:
-                best_score = similarity
-                best_match = sub_info
-
-        if best_match:
-            logger.debug(
-                f"Fuzzy matched '{tmdb_provider}' to subscription (score: {best_score:.2f})"
-            )
-
-        return best_match
+    def _match_provider(self, tmdb_provider: str) -> Optional[dict]:
+        """The owned subscription covering a TMDB provider name, or None."""
+        return self.owned_providers.get(provider_key(tmdb_provider))
 
     def _is_available_in_country(self, subscription: dict, country_code: str) -> bool:
         """Check if subscription is available in a country."""
@@ -226,7 +193,7 @@ class WatchStrategyAnalyzer:
                 continue
 
             # Try to match to owned subscription
-            subscription = self._fuzzy_match_provider(offer.provider_name)
+            subscription = self._match_provider(offer.provider_name)
 
             if subscription and self._is_available_in_country(subscription, offer.country_code):
                 owned_flatrate_offers.append((offer, subscription))
