@@ -515,3 +515,21 @@ class TestDetailScoping:
         film = make_film(db, offers=[("FR", "Netflix", "flatrate")])
 
         assert "Showing" not in client.get(f"/film/{film.id}").text
+
+
+class TestFilmBackLink:
+    @pytest.mark.parametrize(
+        "referer, link",
+        [
+            ("http://testserver/tonight", '<a href="/tonight">← Tonight</a>'),
+            ("http://testserver/?provider=Netflix", '<a href="/?provider=Netflix">← Library</a>'),
+            ("http://testserver/profile", '<a href="/">← Library</a>'),
+            (None, '<a href="/">← Library</a>'),
+        ],
+    )
+    def test_back_returns_to_the_list_it_came_from(self, client, db, referer, link):
+        film = make_film(db, title="Heat")
+        db.commit()
+        headers = {"referer": referer} if referer else {}
+
+        assert link in client.get(f"/film/{film.id}", headers=headers).text

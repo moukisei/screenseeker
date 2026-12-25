@@ -6,7 +6,7 @@
 {% block content %}
 <article class="detail">
 
-  <p class="breadcrumb"><a href="/">← Library</a></p>
+  <p class="breadcrumb"><a href="{{ back_href }}">← {{ back_label }}</a></p>
 
   {% if rematched %}
     <p class="flash">Match updated from TMDB.</p>

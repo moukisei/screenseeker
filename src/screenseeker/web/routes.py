@@ -12,7 +12,7 @@ One module until it earns splitting. Rules that hold throughout:
 
 from math import ceil
 from typing import Annotated, Literal, NamedTuple, Optional, get_args
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -342,6 +342,25 @@ def index(
     return render(request, "index.html", context)
 
 
+# The pages that list films, and what the film page calls each one.
+LIST_PAGES = {"/": "Library", "/tonight": "Tonight", "/stale": "Stale"}
+
+
+def _back_link(request: Request) -> tuple[str, str]:
+    """
+    (href, label) returning to the list the film was opened from.
+
+    Taken from the Referer, query included, so filters and page survive. Only
+    the path and query are reused and the path must be a known list, so the
+    header cannot point the link anywhere else. Falls back to the Library.
+    """
+    referer = urlsplit(request.headers.get("referer", ""))
+    if referer.path not in LIST_PAGES:
+        return "/", LIST_PAGES["/"]
+    href = f"{referer.path}?{referer.query}" if referer.query else referer.path
+    return href, LIST_PAGES[referer.path]
+
+
 @router.get("/film/{film_id}", response_class=HTMLResponse)
 def film_detail(
     request: Request,
@@ -357,7 +376,10 @@ def film_detail(
         raise HTTPException(status_code=404, detail="That film is not in your library.")
 
     detail, strategy = found
+    back_href, back_label = _back_link(request)
     context = {
+        "back_href": back_href,
+        "back_label": back_label,
         "film": detail,
         "base_country": profile["base_country"],
         "rematched": bool(rematched),
