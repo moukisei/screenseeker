@@ -760,6 +760,8 @@ button:hover { border-color: var(--muted); }
   padding: .25rem .55rem; border-radius: 999px; cursor: pointer;
   font-size: .8rem; border: 1px solid var(--line); color: var(--muted);
 }
+/* Outranks `.filters label`, which would stack the box above the name. */
+.filters .filter-chip { flex-direction: row; }
 .filter-chip input { accent-color: var(--chip); margin: 0; }
 /* :has, so the checked state is styled without a script. */
 .filter-chip:has(input:checked) {

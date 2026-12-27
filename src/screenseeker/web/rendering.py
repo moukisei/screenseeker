@@ -10,6 +10,7 @@ about `__file__` is about the database, the config and the output directory.
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Optional
+from zlib import crc32
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
@@ -23,6 +24,10 @@ TEMPLATE_DIR = PACKAGE_DIR / "templates"
 STATIC_DIR = PACKAGE_DIR / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
+
+# Appended to the stylesheet URL so a browser cannot pair new pages with the
+# copy it cached before an update.
+templates.env.globals["css_version"] = crc32((STATIC_DIR / "app.css").read_bytes())
 
 
 def _rating(value: Optional[float]) -> str:
