@@ -15,6 +15,13 @@
 
 SHELL=/bin/bash
 
+# Pull watchlists and recent viewings at 02:00. Never start a web sync while
+# this runs: the CLI does not take the single-flight lock.
+0 2 * * * screenseeker set -a; . /etc/screenseeker.env; /opt/screenseeker/.venv/bin/screenseeker sync >> /var/lib/screenseeker/sync.log 2>&1
+
+# Update suggestions at 04:30, after the refresh.
+30 4 * * * screenseeker set -a; . /etc/screenseeker.env; /opt/screenseeker/.venv/bin/screenseeker discover >> /var/lib/screenseeker/discover.log 2>&1
+
 # Keep the mirror fresh: refresh availability for every stale film, nightly at
 # 04:00. --yes skips the confirmation prompt. This is the same work the web
 # Refresh button does; running it here means the data is fresh before you look.

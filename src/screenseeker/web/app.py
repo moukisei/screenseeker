@@ -18,6 +18,7 @@ from starlette.responses import RedirectResponse, Response
 from .. import settings
 from ..logger import get_logger
 from . import auth
+from .discover_routes import router as discover_router
 from .rendering import STATIC_DIR, render
 from .routes import router
 from .runner import JobRunner, SessionFactory
@@ -123,6 +124,7 @@ def create_app(session_factory: Optional[SessionFactory] = None) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)
+    app.include_router(discover_router)
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
 
     logger.info(f"Web app created (debug={settings.DEBUG}, docs={'on' if docs else 'off'})")

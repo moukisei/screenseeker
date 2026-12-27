@@ -81,6 +81,14 @@ def test_session(test_db_engine):
         session.close()
 
 
+@pytest.fixture(autouse=True)
+def no_letterboxd_feed(monkeypatch):
+    """Sync reads each member's feed; no test may reach the network for it."""
+    monkeypatch.setattr(
+        "screenseeker.scrapers.letterboxd_history.fetch_feed", lambda username, timeout=15: ""
+    )
+
+
 def own(session, film, owners=None):
     """
     Put a film on a watchlist so the library will actually return it.

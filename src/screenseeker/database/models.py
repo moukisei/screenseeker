@@ -294,6 +294,100 @@ class Job(Base):
         return f"<Job(id={self.id}, kind='{self.kind}', status='{self.status}')>"
 
 
+# ==============================================================================
+# Discovery
+#
+# Kept apart from `films` on purpose: that table drives sync, refresh, merging
+# and the library, all of which assume somebody asked for the film.
+# ==============================================================================
+
+
+class WatchedFilm(Base):
+    """One film one member has seen, from a Letterboxd export, feed or button."""
+
+    __tablename__ = "watched_films"
+
+    id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=True)
+    member_id: Mapped[int] = Column(
+        Integer, ForeignKey("members.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = Column(String, nullable=False)
+    year: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    tmdb_id: Mapped[Optional[int]] = Column(Integer, nullable=True, index=True)
+    rating: Mapped[Optional[float]] = Column(Float, nullable=True)  # 0.5 to 5 stars
+    watched_on: Mapped[Optional[str]] = Column(String, nullable=True)  # YYYY-MM-DD
+    # Set once TMDB has been asked, so an unmatched title is not searched forever.
+    searched_at: Mapped[Optional[datetime]] = Column(DateTime, nullable=True)
+
+
+class DiscoverSeed(Base):
+    """What a film someone likes or lists is made of, as TMDB describes it."""
+
+    __tablename__ = "discover_seeds"
+
+    tmdb_id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=False)
+    title: Mapped[str] = Column(String, nullable=False)
+    traits: Mapped[str] = Column(Text, nullable=False)  # JSON: role -> [[id, name]]
+    fetched_at: Mapped[datetime] = Column(DateTime, nullable=False)
+
+
+class DiscoverList(Base):
+    """An ordered list of films behind one row, such as a director's work."""
+
+    __tablename__ = "discover_lists"
+
+    key: Mapped[str] = Column(String, primary_key=True)  # "film:949", "director:510"
+    tmdb_ids: Mapped[str] = Column(Text, nullable=False)  # JSON list, in order
+    fetched_at: Mapped[datetime] = Column(DateTime, nullable=False)
+
+
+class DiscoverFilm(Base):
+    """A film that could be suggested."""
+
+    __tablename__ = "discover_films"
+
+    tmdb_id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=False)
+    title: Mapped[str] = Column(String, nullable=False)
+    year: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    poster_path: Mapped[Optional[str]] = Column(String, nullable=True)
+    vote_average: Mapped[Optional[float]] = Column(Float, nullable=True)
+    vote_count: Mapped[int] = Column(Integer, nullable=False, default=0)
+    # When availability was last fetched; null until it has been.
+    checked_at: Mapped[Optional[datetime]] = Column(DateTime, nullable=True)
+
+
+class DiscoverOffer(Base):
+    """A streaming offer for a suggestion."""
+
+    __tablename__ = "discover_offers"
+
+    id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=True)
+    tmdb_id: Mapped[int] = Column(
+        Integer,
+        ForeignKey("discover_films.tmdb_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    country_code: Mapped[str] = Column(String(2), nullable=False)
+    country_name: Mapped[str] = Column(String, nullable=False)
+    provider_id: Mapped[int] = Column(Integer, nullable=False)
+    provider_name: Mapped[str] = Column(String, nullable=False)
+    monetization_type: Mapped[str] = Column(String, nullable=False)
+    streaming_url: Mapped[Optional[str]] = Column(Text, nullable=True)
+    logo_path: Mapped[Optional[str]] = Column(String, nullable=True)
+
+
+class DiscoverHidden(Base):
+    """ "Seen it": hides a suggestion without counting it as liked."""
+
+    __tablename__ = "discover_hidden"
+
+    member_id: Mapped[int] = Column(
+        Integer, ForeignKey("members.id", ondelete="CASCADE"), primary_key=True
+    )
+    tmdb_id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=False)
+
+
 # A job in one of these statuses owns its kind.
 ACTIVE_JOB_STATUSES = ("queued", "running")
 

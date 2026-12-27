@@ -246,6 +246,54 @@ class TMDBEnricher(BaseEnricher):
 
         return [self._parse_tmdb_movie(result) for result in data.get("results", [])[:limit]]
 
+    def _get_or_none(self, endpoint: str, params: dict) -> Optional[dict]:
+        """A request where "no such thing" is an answer and other failures raise."""
+        try:
+            return self._make_request(endpoint, params)
+        except requests.HTTPError as e:
+            if e.response is not None and e.response.status_code == 404:
+                return None
+            raise
+
+    def movie_bundle(self, tmdb_id: int) -> Optional[dict]:
+        """A film with its credits, keywords and recommendations, in one request."""
+        return self._get_or_none(
+            f"/movie/{tmdb_id}",
+            {"language": self.language, "append_to_response": "credits,keywords,recommendations"},
+        )
+
+    def person_credits(self, person_id: int) -> Optional[dict]:
+        """Everything a person has acted in or worked on."""
+        return self._get_or_none(f"/person/{person_id}/movie_credits", {"language": self.language})
+
+    def keyword_movies(self, keyword_id: int, min_votes: int) -> list[dict]:
+        """The best-rated films carrying a keyword."""
+        data = self._get_or_none(
+            "/discover/movie",
+            {
+                "language": self.language,
+                "with_keywords": str(keyword_id),
+                "sort_by": "vote_average.desc",
+                "vote_count.gte": str(min_votes),
+                "include_adult": "false",
+            },
+        )
+        return (data or {}).get("results", [])
+
+    def find_movie_id(self, title: str, year: Optional[int] = None) -> Optional[int]:
+        """
+        The TMDB id for a title, or None when nothing fits. Raises on failure.
+
+        A result more than a year away is rejected: recommending from the wrong
+        film is worse than not using this one.
+        """
+        params = {"query": title, "language": self.language, "include_adult": "false"}
+        for result in self._make_request("/search/movie", params).get("results", []):
+            found = self._parse_tmdb_movie(result)
+            if year is None or (found.year is not None and abs(found.year - year) <= 1):
+                return found.tmdb_id
+        return None
+
     def enrich_by_id(self, tmdb_id: int) -> EnrichmentResult:
         """
         Enrich a film from a known TMDB id, skipping search entirely.

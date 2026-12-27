@@ -48,6 +48,8 @@ class SyncReport(BaseModel):
 
     success: bool = True
     error_message: Optional[str] = None
+    # The watchlist synced but the watch history feed did not.
+    history_error: Optional[str] = None
 
     # Kept so the CLI can still export the raw scrape to JSON.
     scraping_result: Optional[ScrapingResult] = None

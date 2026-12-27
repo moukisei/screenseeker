@@ -13,7 +13,7 @@ from zlib import crc32
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import settings
-from ..database.models import Film, Member
+from ..database.models import DiscoverOffer, Film, Member
 from ..database.models import StreamingOffer as OfferRow
 
 # Chip colours, handed out in order as members are added. Chosen to stay
@@ -180,7 +180,7 @@ class OfferOut(BaseModel):
         return logo_url(self.logo_path)
 
     @classmethod
-    def from_row(cls, offer: OfferRow) -> "OfferOut":
+    def from_row(cls, offer: OfferRow | DiscoverOffer) -> "OfferOut":
         """Build from an ORM row. Must be called while the session is open."""
         return cls(
             country_code=offer.country_code,
@@ -190,7 +190,7 @@ class OfferOut(BaseModel):
             offer_type=offer.monetization_type,
             streaming_url=offer.streaming_url,
             logo_path=offer.logo_path,
-            display_priority=offer.display_priority,
+            display_priority=getattr(offer, "display_priority", None),
         )
 
 

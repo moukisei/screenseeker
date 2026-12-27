@@ -122,9 +122,9 @@ it to be, either move the cron to a `screenseeker` subcommand that claims a job
 row first, or simply don't run the web refresh manually — the cron keeps things
 fresh on its own.
 
-`sync` is the one to never run concurrently with itself, and nothing here
-schedules it: the watchlists change rarely, so run `screenseeker sync` by hand
-when someone adds films. One run covers every active member.
+`sync` is the one to never run concurrently with itself. The cron file runs it
+at 02:00, because the watch history feed only holds recent entries, so avoid
+starting a web sync at that hour. One run covers every active member.
 
 ---
 

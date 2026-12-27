@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from .. import settings, user_config
 from ..database import session as db_session
 from ..logger import get_logger
-from ..services import enrichment, jobs, members, sync
+from ..services import discover, enrichment, history, jobs, members, sync
 from ..services.enrichment import build_enricher, enrich_films
 from ..services.jobs import JobOut
 from ..services.sync import build_scraper, ingest_watchlist
@@ -99,6 +99,8 @@ class JobRunner:
 
                 if kind == "sync":
                     self._run_sync(job_id, job_session, cfg)
+                elif kind == "discover":
+                    self._run_discover(job_id, job_session, cfg)
                 else:
                     self._run_refresh(job_id, job_session, cfg, force=force)
             except Exception as exc:  # noqa: BLE001 - recorded on the job row
@@ -173,6 +175,37 @@ class JobRunner:
         if report.failed:
             summary += f", {report.failed} failed"
         jobs.finish(job_session, job_id, message=summary + ".", error=errors)
+
+    def _run_discover(self, job_id: int, job_session: Session, cfg: dict) -> None:
+        jobs.start(job_session, job_id, message="Looking for films to suggest…")
+        enricher = build_enricher(cfg)
+
+        with closing(self._session()) as work, enricher:
+            report = discover.build(
+                work,
+                enricher,
+                on_progress=lambda done, total, label: jobs.report_progress(
+                    job_session, job_id, done, total, label
+                ),
+            )
+
+        succeeded = report.matched + report.films + report.lists + report.checked
+        errors = ""
+        if report.failures:
+            errors = f"{len(report.failures)} lookup(s) failed, e.g. {report.failures[0]}"
+        if report.failures and not succeeded:
+            jobs.fail(job_session, job_id, error=errors, message="Every lookup failed.")
+            return
+
+        jobs.finish(
+            job_session,
+            job_id,
+            message=(
+                f"Matched {report.matched} watched film(s), read {report.films} of your films and "
+                f"{report.lists} filmographies, checked {report.checked} suggestion(s)."
+            ),
+            error=errors,
+        )
 
     def _run_sync(self, job_id: int, job_session: Session, cfg: dict) -> None:
         """
@@ -253,6 +286,15 @@ class JobRunner:
 
                 work.commit()
 
+                # History is a bonus: a feed that fails must not fail the sync.
+                try:
+                    history.sync_feed(work, member.id, member.letterboxd_username)
+                    work.commit()
+                except Exception as exc:  # noqa: BLE001 - reported beside the sync result
+                    work.rollback()
+                    logger.warning(f"Feed failed for {member.letterboxd_username}: {exc}")
+                    report.history_error = f"watch history not read ({type(exc).__name__})"
+
             return report
         except Exception as exc:  # noqa: BLE001 - recorded on the report, not raised
             logger.exception(f"Sync failed for member {member.letterboxd_username}")
@@ -268,7 +310,10 @@ class JobRunner:
     ) -> None:
         """Turn the per-member reports into one job outcome."""
         failures = household.failures
-        errors = "\n".join(f"{r.member}: {r.error_message}" for r in failures)
+        errors = "\n".join(
+            [f"{r.member}: {r.error_message}" for r in failures]
+            + [f"{r.member}: {r.history_error}" for r in household.reports if r.history_error]
+        )
 
         if not household.success:
             jobs.fail(

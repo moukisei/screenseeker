@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block title %}Discover · ScreenSeeker{% endblock %}
+
+{% block content %}
+<section class="discover">
+  <h1>Discover</h1>
+  <p class="tonight__lede">
+    Films nobody has listed yet, in rows that say why they are there.
+    Add one to your Letterboxd watchlist and the next sync brings it into the library.
+  </p>
+
+  {% if imported is not none %}
+    <p class="flash">Imported {{ imported }} film(s). Now update the suggestions.</p>
+  {% endif %}
+  {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
+
+  <div class="jobs">
+    <div class="jobs__actions">
+      <form method="post" action="/jobs/discover"
+            hx-post="/jobs/discover" hx-target="#job-panel" hx-swap="outerHTML">
+        <button type="submit">Update suggestions</button>
+      </form>
+    </div>
+    {% if latest_job %}
+      {% with job = latest_job %}{% include "partials/job.html" %}{% endwith %}
+    {% else %}
+      <div id="job-panel" class="job job--idle"></div>
+    {% endif %}
+  </div>
+
+  <form class="filters" action="/discover" method="get">
+    <label>
+      Show
+      <select name="show">
+        <option value="all" {% if show == 'all' %}selected{% endif %}>Everything</option>
+        <option value="tonight" {% if show == 'tonight' %}selected{% endif %}>On our subscriptions</option>
+        <option value="reachable" {% if show == 'reachable' %}selected{% endif %}>Including VPN</option>
+      </select>
+    </label>
+    <fieldset class="filters__members">
+      <legend>Who is watching (none ticked means everyone)</legend>
+      <div class="filters__chips">
+        {% for member in household %}
+          <label class="filter-chip" style="--chip: {{ member.chip_color }}">
+            <input type="checkbox" name="members" value="{{ member.id }}"
+                   {% if member.id in selected %}checked{% endif %}>
+            <span>{{ member.display_name }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <button type="submit" class="filters__apply">Apply</button>
+  </form>
+
+  {% if shelves %}
+    <p class="count"><a href="{{ shuffle_url }}">Show different rows</a></p>
+    {% for shelf in shelves %}
+      <h2 class="discover__row-title">{{ shelf.title }}</h2>
+      <div class="discover__row">
+        {% for s in shelf.films %}
+          <article class="card">
+            <a class="card__poster" href="https://letterboxd.com/tmdb/{{ s.tmdb_id }}/"
+               target="_blank" rel="noopener noreferrer">
+              {% if s.poster %}
+                <img src="{{ s.poster }}" alt="" loading="lazy" width="342" height="513">
+              {% else %}
+                <span class="card__noposter">{{ s.title }}</span>
+              {% endif %}
+            </a>
+            <div class="card__body">
+              <h3 class="card__title">
+                <a href="https://letterboxd.com/tmdb/{{ s.tmdb_id }}/"
+                   target="_blank" rel="noopener noreferrer">{{ s.title }}</a>
+              </h3>
+              <p class="card__meta">
+                {{ s.year or '—' }}{% if s.vote_average %} · ★ {{ s.vote_average|rating }}{% endif %}
+              </p>
+              <p class="discover__where">
+                {% if s.tonight %}▶ {{ s.tonight.provider }}
+                {% elif s.via_vpn %}VPN {{ s.via_vpn.country_code }}: {{ s.via_vpn.provider }}
+                {% elif s.checked %}Not on your subscriptions
+                {% else %}Availability not checked
+                {% endif %}
+              </p>
+              <form method="post" action="/discover/seen">
+                <input type="hidden" name="tmdb_id" value="{{ s.tmdb_id }}">
+                <input type="hidden" name="members" value="{{ selected|join(',') }}">
+                <input type="hidden" name="show" value="{{ show }}">
+                <input type="hidden" name="shuffle" value="{{ shuffle }}">
+                <button type="submit">Seen it</button>
+              </form>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% endfor %}
+  {% else %}
+    <p class="empty">No suggestions for this selection. Press “Update suggestions”.</p>
+  {% endif %}
+
+  <details class="discover__import">
+    <summary>Import watch history</summary>
+    <p>
+      Once per person. On letterboxd.com open Settings, then Data, then
+      <a href="https://letterboxd.com/settings/data/" target="_blank" rel="noopener noreferrer">Export your data</a>,
+      and upload the ZIP as downloaded. New viewings are picked up by each sync.
+    </p>
+    <form method="post" action="/discover/import" enctype="multipart/form-data">
+      <label>
+        Whose history
+        <select name="member_id">
+          {% for member in household %}
+            <option value="{{ member.id }}">{{ member.display_name }} ({{ history_counts.get(member.id, 0) }} films)</option>
+          {% endfor %}
+        </select>
+      </label>
+      <input type="file" name="export" accept=".zip" required>
+      <button type="submit">Import</button>
+    </form>
+  </details>
+</section>
+{% endblock %}

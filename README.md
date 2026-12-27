@@ -50,6 +50,9 @@ Start it with `screenseeker serve` and open `http://127.0.0.1:8000`. The pages:
   are reachable from the Library filter and each film's page.
 - **Stale** (`/stale`) — films whose streaming data has aged past the cache TTL,
   with a button to refresh them.
+- **Discover** (`/discover`) — films nobody has listed, in rows such as
+  "Because you liked…" or "More from <director>", for whoever you select. History comes from each
+  person's Letterboxd export (once) and RSS feed (every sync).
 - **Profile** (`/profile`) — manage the household (add, rename, recolour, pause
   or remove a member) and edit your base country, subscriptions and VPN settings
   in the browser instead of the CLI wizard.
@@ -116,6 +119,7 @@ The CLI is plumbing: set up, keep fresh, serve.
 | `screenseeker members remove <username>` | Remove a member, their entries, and films nobody else wants. |
 | `screenseeker sync` | Scrape every member's watchlist. `--member <username>` does just one. |
 | `screenseeker refresh` | Fetch TMDB availability + runtime for films whose cache is stale. |
+| `screenseeker discover` | Update film suggestions for the Discover page. |
 | `screenseeker serve` | Start the web app (`--host`, `--port`, `--reload`). |
 
 `refresh` only touches films older than the cache TTL (7 days) or never checked.

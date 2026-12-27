@@ -28,7 +28,7 @@ from . import config, settings, user_config
 from .database import get_session, init_db
 from .exceptions import ConfigurationError
 from .logger import get_logger, setup_logger
-from .services import enrichment, ingest_watchlist, members
+from .services import discover, enrichment, history, ingest_watchlist, members
 from .services.enrichment import build_enricher, enrich_films
 from .services.sync import HouseholdSyncReport, SyncReport, build_scraper
 
@@ -341,6 +341,13 @@ def sync(only):
 
         reports.append(report)
 
+        try:
+            with get_session() as session:
+                new = history.sync_feed(session, member.id, member.letterboxd_username)
+            click.echo(f"  ✓ {new} new film(s) in watch history")
+        except Exception as e:
+            click.secho(f"  ⚠️  Watch history not read: {e}", fg="yellow")
+
         if not report.success:
             click.secho(f"  ❌ {report.error_message}", fg="red")
         elif report.scraped == 0:
@@ -433,6 +440,29 @@ def refresh(days, limit, dry_run, yes):
             click.echo(f"  • {failure.title}: {failure.error}")
         if report.failed > 5:
             click.echo(f"  ... and {report.failed - 5} more")
+
+
+@cli.command(name="discover")
+def discover_command():
+    """
+    Update film suggestions from watch history and watchlists.
+
+    Run `screenseeker sync` and `screenseeker refresh` first: suggestions are
+    seeded from films TMDB has already matched.
+    """
+    cfg = _load_config_or_exit()
+    init_db()
+
+    with get_session() as session, _build_or_exit(build_enricher, cfg) as enricher:
+        report = discover.build(session, enricher)
+
+    click.secho(
+        f"✅ Matched {report.matched} watched film(s), read {report.films} of your films and "
+        f"{report.lists} filmographies, checked {report.checked} suggestion(s)",
+        fg="green",
+    )
+    if report.failures:
+        click.secho(f"⚠️  {len(report.failures)} lookup(s) failed", fg="yellow")
 
 
 # ==============================================================================

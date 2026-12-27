@@ -58,7 +58,7 @@ MemberMatch = Literal["any", "all"]
 OfferType = Literal["flatrate", "rent", "buy", "free", "ads"]
 
 # Same idea for job kinds: /jobs/sync and /jobs/refresh exist, nothing else.
-JobKind = Literal["sync", "refresh"]
+JobKind = Literal["sync", "refresh", "discover"]
 
 
 def _blank_to_none(value: object) -> object:

@@ -19,7 +19,7 @@ from ..logger import get_logger
 
 logger = get_logger(__name__)
 
-KINDS = ("sync", "refresh")
+KINDS = ("sync", "refresh", "discover")
 
 QUEUED = "queued"
 RUNNING = "running"
@@ -29,7 +29,11 @@ FAILED = "failed"
 TERMINAL_STATUSES = (SUCCEEDED, FAILED)
 
 # How the two kinds read in a sentence.
-KIND_LABELS = {"sync": "Watchlist sync", "refresh": "Availability refresh"}
+KIND_LABELS = {
+    "sync": "Watchlist sync",
+    "refresh": "Availability refresh",
+    "discover": "Suggestions",
+}
 
 
 class JobOut(BaseModel):

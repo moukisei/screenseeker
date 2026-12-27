@@ -69,7 +69,11 @@
 
   {% if not job.is_active %}
     <p class="job__done">
-      <a href="/">Reload the library</a> to see the result.
+      {% if job.kind == 'discover' %}
+        <a href="/discover">Reload suggestions</a> to see the result.
+      {% else %}
+        <a href="/">Reload the library</a> to see the result.
+      {% endif %}
     </p>
   {% endif %}
 </div>
