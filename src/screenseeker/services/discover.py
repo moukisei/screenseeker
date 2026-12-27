@@ -444,11 +444,21 @@ def shelves(
     skip_ids, skip_titles = _excluded(session, member_ids)
 
     analyzer = WatchStrategyAnalyzer(profile)
-    offers: dict[int, list[OfferOut]] = defaultdict(list)
-    for row in session.query(DiscoverOffer).filter(
-        DiscoverOffer.country_code.in_(reachable_countries(profile))
-    ):
-        offers[row.tmdb_id].append(OfferOut.from_row(row))
+    countries = reachable_countries(profile)
+
+    def offers(tmdb_id: int) -> list[OfferOut]:
+        """
+        One film's subscription offers, the only kind a card shows.
+
+        Read per film: a page considers a few hundred, while the table holds
+        every offer of every film ever checked.
+        """
+        rows = session.query(DiscoverOffer).filter(
+            DiscoverOffer.tmdb_id == tmdb_id,
+            DiscoverOffer.country_code.in_(countries),
+            DiscoverOffer.monetization_type == "flatrate",
+        )
+        return [OfferOut.from_row(row) for row in rows]
 
     used: set[int] = set()  # A film appears in one row only.
 
@@ -460,7 +470,7 @@ def shelves(
             return None
         if show != "all" and film.checked_at is None:
             return None
-        strategy = analyzer.analyze_offers(offers.get(tmdb_id, []))
+        strategy = analyzer.analyze_offers(offers(tmdb_id))
         via_vpn = strategy.vpn_options[0] if strategy.vpn_options else None
         if show == "tonight" and not strategy.best_option:
             return None
