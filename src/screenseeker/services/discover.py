@@ -432,7 +432,8 @@ def shelves(
     unchanged or reshuffled. Rows take turns between people, so the largest
     history cannot crowd out the others.
     """
-    rng = random.Random(shuffle)
+    # Not security: this only picks which rows to show.
+    rng = random.Random(shuffle)  # nosec B311
     tastes = _tastes(session, member_ids)
     traits = _traits(session)
     titles = dict(session.query(DiscoverSeed.tmdb_id, DiscoverSeed.title).tuples().all())
