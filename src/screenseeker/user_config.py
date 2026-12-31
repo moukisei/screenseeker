@@ -7,6 +7,7 @@ SCREENSEEKER_CONFIG_PATH.
 """
 
 import tomllib
+from typing import NamedTuple
 
 import tomli_w
 
@@ -45,6 +46,30 @@ DEFAULT_VPN_PRIORITY = [
     "SG",
     "HK",
 ]
+
+
+class Language(NamedTuple):
+    name: str
+    short: str  # For badges, where the name does not fit.
+
+
+# Languages the profile offers for subtitles, by the code the subtitle API uses.
+SUBTITLE_LANGUAGES = {
+    "eng": Language("English", "EN"),
+    "ara": Language("Arabic", "AR"),
+    "zho": Language("Chinese", "ZH"),
+    "nld": Language("Dutch", "NL"),
+    "fra": Language("French", "FR"),
+    "deu": Language("German", "DE"),
+    "ita": Language("Italian", "IT"),
+    "jpn": Language("Japanese", "JA"),
+    "kor": Language("Korean", "KO"),
+    "pol": Language("Polish", "PL"),
+    "por": Language("Portuguese", "PT"),
+    "spa": Language("Spanish", "ES"),
+    "tur": Language("Turkish", "TR"),
+}
+DEFAULT_SUBTITLE_LANGUAGE = "eng"
 
 DEFAULT_CONFIG = {
     "letterboxd": {
@@ -104,7 +129,8 @@ def get_tmdb_api_key(cfg: dict) -> str:
 def get_subscription_profile(cfg: dict) -> dict:
     """
     Extract the subscription profile dict that WatchStrategyAnalyzer expects.
-    Keys: base_country, subscriptions, vpn_country_priority, max_vpn_suggestions.
+    Keys: base_country, subscriptions, vpn_country_priority, max_vpn_suggestions,
+    and subtitle_language, which is empty when subtitles are not looked up.
     """
     profile = cfg.get("profile", {})
     return {
@@ -112,4 +138,9 @@ def get_subscription_profile(cfg: dict) -> dict:
         "subscriptions": profile.get("subscriptions", []),
         "vpn_country_priority": profile.get("vpn_country_priority", DEFAULT_VPN_PRIORITY),
         "max_vpn_suggestions": profile.get("max_vpn_suggestions", 3),
+        "subtitle_language": (
+            profile.get("subtitle_language", DEFAULT_SUBTITLE_LANGUAGE)
+            if settings.SUBTITLE_API_KEY
+            else ""
+        ),
     }

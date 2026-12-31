@@ -10,9 +10,14 @@ from typing import NamedTuple, Optional
 
 from sqlalchemy.orm import Session
 
-from ..enrichers.watch_strategy import WatchOption, WatchStrategy, WatchStrategyAnalyzer
+from ..enrichers.watch_strategy import (
+    SubtitleStatus,
+    WatchOption,
+    WatchStrategy,
+    WatchStrategyAnalyzer,
+)
 from ..logger import get_logger
-from . import library
+from . import library, subtitles
 from .library import LibraryFilter, get_detail
 from .models import FilmDetail, FilmSummary, OfferOut
 
@@ -41,9 +46,44 @@ def reachable_countries(profile: dict) -> list[str]:
     return sorted(countries)
 
 
-def watch_strategy_for(offers: list[OfferOut], profile: dict) -> WatchStrategy:
-    """Rank cached offers against the user's subscriptions."""
-    return WatchStrategyAnalyzer(profile).analyze_offers(offers)
+def watch_strategy_for(
+    offers: list[OfferOut],
+    profile: dict,
+    film_subtitles: Optional[subtitles.FilmSubtitles] = None,
+) -> WatchStrategy:
+    """Rank cached offers against the user's subscriptions, and subtitles if looked up."""
+    return WatchStrategyAnalyzer(profile).analyze_offers(
+        offers, film_subtitles.status if film_subtitles else None
+    )
+
+
+def watchable_films(session: Session, profile: dict) -> list[subtitles.WatchableFilm]:
+    """Every wanted film a subscription shows, at home or through the VPN, and where."""
+    analyzer = WatchStrategyAnalyzer(profile)
+    films: dict[int, subtitles.WatchableFilm] = {}
+    playable: dict[tuple[str, str], bool] = {}
+
+    for film_id, tmdb_id, title, country, provider in library.subscription_offers(
+        session, countries=reachable_countries(profile)
+    ):
+        offer = (provider, country)
+        if offer not in playable:
+            playable[offer] = analyzer.can_watch(provider, country)
+        if playable[offer]:
+            film = films.setdefault(
+                film_id, subtitles.WatchableFilm(film_id, tmdb_id, title, set())
+            )
+            film.places.add(subtitles.place(country, provider))
+
+    return list(films.values())
+
+
+def subtitled_films(session: Session, profile: dict) -> set[int]:
+    """Films watchable somewhere with the household's subtitles. Lists put them first."""
+    language = profile.get("subtitle_language")
+    if not language:
+        return set()
+    return subtitles.films_with_subtitles(session, watchable_films(session, profile), language)
 
 
 class TonightPick(NamedTuple):
@@ -59,12 +99,14 @@ class CardMark(NamedTuple):
 
     `url` and `logo` are the deep link and logo from the persisted offer the
     best option came from; either can be missing, as TMDB does not supply a
-    link for every provider.
+    link for every provider. `vpn_country` is set when it takes the VPN.
     """
 
     provider: str
     url: Optional[str]
     logo: Optional[str]
+    subtitles: Optional[SubtitleStatus] = None
+    vpn_country: Optional[str] = None
 
 
 def _mark_from(offers: list[OfferOut], best: WatchOption) -> CardMark:
@@ -83,32 +125,59 @@ def _mark_from(offers: list[OfferOut], best: WatchOption) -> CardMark:
         provider=best.provider,
         url=match.streaming_url if match else None,
         logo=match.logo if match else None,
+        subtitles=best.subtitles,
+        vpn_country=best.country_code if best.vpn_required else None,
     )
+
+
+def _strategies(
+    session: Session, film_ids: list[int], profile: dict
+) -> dict[int, tuple[list[OfferOut], WatchStrategy]]:
+    """Offers and strategy per film. A fixed number of queries, however many films."""
+    offers_by_film = library.offers_for_films(
+        session, film_ids, countries=reachable_countries(profile)
+    )
+    saved = subtitles.for_films(session, film_ids, profile)
+    return {
+        film_id: (offers, watch_strategy_for(offers, profile, saved.get(film_id)))
+        for film_id, offers in offers_by_film.items()
+    }
+
+
+def library_marks(session: Session, film_ids: list[int], *, profile: dict) -> dict[int, CardMark]:
+    """
+    Where to watch each film, for the Library's cards.
+
+    The same as Tonight's badge until subtitles are looked up. Then a film
+    without them at home shows the VPN option that has them, and one that needs
+    the VPN anyway shows that instead of a number of offers.
+    """
+    marks: dict[int, CardMark] = {}
+    for film_id, (offers, strategy) in _strategies(session, film_ids, profile).items():
+        best = strategy.best_option
+        if profile.get("subtitle_language") and strategy.vpn_options:
+            through_vpn = strategy.vpn_options[0]
+            if best is None or (best.subtitles != "yes" and through_vpn.subtitles == "yes"):
+                best = through_vpn
+        if best:
+            marks[film_id] = _mark_from(offers, best)
+    return marks
 
 
 def tonight_marks(session: Session, film_ids: list[int], *, profile: dict) -> dict[int, CardMark]:
     """
-    The best base-country, no-VPN option per film, for the grid and Tonight.
+    The best base-country, no-VPN option per film, for Tonight.
 
     Same computation as `tonight`, but keyed by film id and decorated with the
     deep link, so a card can show "watchable on Netflix" and link straight to
     it. Offers load in one query; the strategy runs in memory. Films with no
     such option are simply absent from the result.
     """
-    if not film_ids:
-        return {}
-
-    offers_by_film = library.offers_for_films(
-        session, film_ids, countries=reachable_countries(profile)
-    )
-
-    marks: dict[int, CardMark] = {}
-    for film_id in film_ids:
-        offers = offers_by_film.get(film_id, [])
-        best = watch_strategy_for(offers, profile).best_option
-        if best:
-            marks[film_id] = _mark_from(offers, best)
-    return marks
+    return {
+        film_id: _mark_from(offers, strategy.best_option)
+        for film_id, (offers, strategy) in _strategies(session, film_ids, profile).items()
+        if strategy.best_option
+    }
 
 
 def tonight(session: Session, *, profile: dict) -> list[TonightPick]:
@@ -142,17 +211,16 @@ def tonight(session: Session, *, profile: dict) -> list[TonightPick]:
     if not candidates:
         return []
 
-    offers_by_film = library.offers_for_films(
-        session, [c.id for c in candidates], countries=reachable_countries(profile)
-    )
+    strategies = _strategies(session, [c.id for c in candidates], profile)
 
     picks = []
     for film in candidates:
-        strategy = watch_strategy_for(offers_by_film.get(film.id, []), profile)
+        _, strategy = strategies[film.id]
         if strategy.best_option:
             picks.append(TonightPick(film=film, best_option=strategy.best_option))
 
-    # Consensus first, then the better film. What three of you want beats what
+    # Films with the household's subtitles go first, when it looks them up. Then
+    # consensus, then the better film. What three of you want beats what
     # one of you wants and IMDb likes more - that is the whole reason to pool
     # the watchlists. Rating breaks the tie; unrated films sort last rather
     # than as zero. Sorted in Python because wanted_by is already loaded with
@@ -160,6 +228,7 @@ def tonight(session: Session, *, profile: dict) -> list[TonightPick]:
     # the best_option filter above anyway.
     picks.sort(
         key=lambda p: (
+            bool(profile.get("subtitle_language")) and p.best_option.subtitles != "yes",
             -p.film.wanted_by,
             -(p.film.vote_average or -1),
             p.film.title.casefold(),
@@ -184,4 +253,5 @@ def find_watch_options(
     if detail is None:
         return None
 
-    return detail, watch_strategy_for(detail.offers, profile)
+    saved = subtitles.for_films(session, [film_id], profile)
+    return detail, watch_strategy_for(detail.offers, profile, saved.get(film_id))

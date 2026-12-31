@@ -388,6 +388,40 @@ class DiscoverHidden(Base):
     tmdb_id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=False)
 
 
+# ==============================================================================
+# Subtitles
+# ==============================================================================
+
+
+class SubtitleCheck(Base):
+    """
+    The subtitles one film has on each service, as last answered by the API.
+
+    Keyed by TMDB id rather than film, so correcting a wrong match cannot leave
+    another film's subtitles behind.
+    """
+
+    __tablename__ = "subtitle_checks"
+
+    tmdb_id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=False)
+    # JSON: "FR:netflix" -> language codes, or null when the API lists none.
+    # Every language is kept, so changing the household's costs no request.
+    languages: Mapped[str] = Column(Text, nullable=False)
+    # JSON list: where the household could watch the film at that point. A place
+    # missing from here is new, which is what triggers another check.
+    places: Mapped[str] = Column(Text, nullable=False)
+    checked_at: Mapped[datetime] = Column(DateTime, nullable=False)
+
+
+class SubtitleRequests(Base):
+    """How many API requests were made on one day (UTC), failed ones included."""
+
+    __tablename__ = "subtitle_requests"
+
+    day: Mapped[str] = Column(String, primary_key=True)  # YYYY-MM-DD
+    count: Mapped[int] = Column(Integer, nullable=False, default=0)
+
+
 # A job in one of these statuses owns its kind.
 ACTIVE_JOB_STATUSES = ("queued", "running")
 

@@ -581,6 +581,7 @@ def list_films(
     direction: Optional[str] = None,
     page: int = 1,
     per_page: int = 48,
+    first: Optional[set[int]] = None,
 ) -> tuple[list[FilmSummary], int]:
     """
     One page of the library, filtered, ordered and sliced in SQL.
@@ -591,9 +592,14 @@ def list_films(
 
     `direction` is optional: omit it (or pass anything not "asc"/"desc") to
     get `sort`'s own natural direction rather than always defaulting to one.
+
+    `first` holds film ids that go ahead of all others, whatever the sort; the
+    sort then applies within each group.
     """
     filters = filters or LibraryFilter()
     order = sort_order(sort, direction)
+    if first:
+        order = (case((Film.id.in_(first), 0), else_=1), *order)
 
     # Resolved once, shared by the count and the page.
     names = _provider_names_matching(session, filters.provider) if filters.provider else []
@@ -720,6 +726,36 @@ def offers_for_films(
     for row in query.all():
         grouped[row.film_id].append(OfferOut.from_row(row))
     return grouped
+
+
+def subscription_offers(
+    session: Session, *, countries: list[str]
+) -> list[tuple[int, int, str, str, str]]:
+    """
+    (film id, TMDB id, title, country, provider) for every subscription offer in
+    these countries, on films the household wants and TMDB surely matched.
+
+    Plain rows, not models: this covers the whole library at once.
+    """
+    rows = (
+        session.query(
+            Film.id,
+            Film.tmdb_id,
+            func.coalesce(Film.letterboxd_title, Film.tmdb_title),
+            StreamingOffer.country_code,
+            StreamingOffer.provider_name,
+        )
+        .join(StreamingOffer, StreamingOffer.film_id == Film.id)
+        .filter(
+            IS_WANTED,
+            Film.tmdb_id.isnot(None),
+            or_(Film.match_confidence.is_(None), ~IS_DOUBTFUL),
+            StreamingOffer.monetization_type == "flatrate",
+            StreamingOffer.country_code.in_(countries),
+        )
+        .all()
+    )
+    return [tuple(row) for row in rows]
 
 
 def list_stale(

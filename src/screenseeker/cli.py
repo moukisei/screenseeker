@@ -26,9 +26,10 @@ import click
 
 from . import config, settings, user_config
 from .database import get_session, init_db
+from .enrichers.subtitle_client import SubtitleClient
 from .exceptions import ConfigurationError
 from .logger import get_logger, setup_logger
-from .services import discover, enrichment, history, ingest_watchlist, members
+from .services import discover, enrichment, history, ingest_watchlist, members, subtitles, watch
 from .services.enrichment import build_enricher, enrich_films
 from .services.sync import HouseholdSyncReport, SyncReport, build_scraper
 
@@ -374,6 +375,29 @@ def sync(only):
         click.echo("\nNext: screenseeker refresh")
 
 
+def _check_subtitles(session, cfg: dict) -> None:
+    """
+    Look up subtitles for films that became watchable, if a key is set.
+
+    Part of the nightly refresh rather than of the web Refresh button, so that
+    pressing the button cannot spend the subtitle API's small quota.
+    """
+    profile = user_config.get_subscription_profile(cfg)
+    if not profile["subtitle_language"]:
+        return
+
+    with SubtitleClient(settings.SUBTITLE_API_KEY) as client:
+        report = subtitles.check_subtitles(
+            session, client, watch.watchable_films(session, profile), profile
+        )
+
+    click.secho(f"✅ Checked subtitles for {report.checked} film(s)", fg="green")
+    if report.waiting:
+        click.echo(f"  • {report.waiting} waiting for the next run")
+    for error in report.errors:
+        click.secho(f"  • {error}", fg="yellow")
+
+
 @cli.command()
 @click.option("--days", "-d", default=None, type=int, help="Refresh data older than N days")
 @click.option("--limit", "-l", type=int, help="Maximum films to refresh")
@@ -385,6 +409,9 @@ def refresh(days, limit, dry_run, yes):
 
     Covers both films that have never been checked and those whose data has
     aged past the cache TTL - a film that was never checked is stale.
+
+    Then looks up subtitles for films new to your subscriptions, when
+    STREAMING_AVAILABILITY_API_KEY is set.
     """
     days = settings.CACHE_TTL_DAYS if days is None else days
     cfg = _load_config_or_exit()
@@ -396,6 +423,8 @@ def refresh(days, limit, dry_run, yes):
 
         if not films:
             click.secho(f"✅ Everything is fresh (checked within {days} days)", fg="green")
+            if not dry_run:
+                _check_subtitles(session, cfg)
             return
 
         click.echo(
@@ -436,6 +465,10 @@ def refresh(days, limit, dry_run, yes):
         except KeyboardInterrupt:
             click.echo("\n\nCancelled - films already refreshed are saved")
             sys.exit(0)
+
+        # Released before the lookups below, which can take a minute.
+        session.commit()
+        _check_subtitles(session, cfg)
 
     click.secho(f"\n✅ Refreshed {report.succeeded} film(s)", fg="green")
 

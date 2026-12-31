@@ -401,10 +401,10 @@ button:hover { border-color: var(--muted); }
 .badge--yes { background: var(--accent); color: var(--text); }
 .badge--stale { background: var(--warn); }
 
-/* Both pills share one row, so the ▶ mark adds no height. The row never wraps;
-   when a long provider (HBO Max) plus a big count won't fit, the mark gives up
-   width and ellipses while the offer count stays whole. */
-.card__badges { display: flex; flex-wrap: nowrap; align-items: center; gap: .35rem; min-width: 0; }
+/* One row, so a card with a mark is no taller than one without. Only a pair
+   too long for the card wraps, such as a VPN option without subtitles: both
+   halves matter there, so neither may be cut. */
+.card__badges { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
 .card__badges .badge { align-self: center; white-space: nowrap; }
 /* flex: 0 1 auto + min-width:0 is what lets the ellipsis actually engage. */
 .card__badges .badge--best { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -419,6 +419,14 @@ button:hover { border-color: var(--muted); }
   text-decoration: none;
 }
 .badge--best:hover { background: var(--line); }
+
+/* Whether that option has the household's subtitles. Text carries the answer;
+   the colour only makes a page of them quick to scan. */
+.badge--subs { flex: 0 0 auto; align-self: center; white-space: nowrap; padding: .25rem .45rem; }
+.badge--subs-yes { background: #d9f2e3; color: #11603a; }
+.badge--subs-no { background: #fbe3dc; color: #9a3412; }
+.badge--subs-unknown { background: var(--line); color: #55556a; }
+.option .badge--subs { margin-left: auto; }
 
 .badge__logo { display: block; width: 16px; height: 16px; border-radius: 3px; background: #ffffff; object-fit: contain; }
 /* Tinted rather than filled, same language as a member's chip: a wall of

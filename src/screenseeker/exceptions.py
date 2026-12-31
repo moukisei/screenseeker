@@ -44,6 +44,18 @@ class TMDBNotFoundError(TMDBAPIError):
         super().__init__(message, status_code=404)
 
 
+class SubtitleAPIError(ScreenSeekerError):
+    """Raised when one subtitle lookup fails."""
+
+    pass
+
+
+class SubtitleQuotaError(SubtitleAPIError):
+    """Raised when the subtitle API will refuse further requests too."""
+
+    pass
+
+
 class DatabaseError(ScreenSeekerError):
     """Raised when database operations fail."""
 

@@ -131,6 +131,7 @@ SCREENSEEKER_PASSWORD=<a strong password>
 SCREENSEEKER_SECRET_KEY=<output of: openssl rand -hex 32>
 SCREENSEEKER_COOKIE_SECURE=true
 TMDB_API_KEY=<your tmdb key>
+STREAMING_AVAILABILITY_API_KEY=<optional, for subtitle labels>
 SCREENSEEKER_DB_PATH=/var/lib/screenseeker/screenseeker.db
 SCREENSEEKER_DEBUG=false
 ```

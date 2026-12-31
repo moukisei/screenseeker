@@ -133,6 +133,19 @@ TMDB_IMAGE_BASE = os.getenv("TMDB_IMAGE_BASE", "https://image.tmdb.org/t/p")
 TMDB_POSTER_SIZE = os.getenv("TMDB_POSTER_SIZE", "w342")
 TMDB_LOGO_SIZE = os.getenv("TMDB_LOGO_SIZE", "w92")
 
+# --- Subtitles ---------------------------------------------------------------
+
+# Streaming Availability API key. Without it the app shows no subtitle labels.
+# Environment only: the quota is per key, so two installations sharing one
+# would each count their own requests and together exceed it.
+SUBTITLE_API_KEY = os.getenv("STREAMING_AVAILABILITY_API_KEY", "")
+
+# The free plan allows 1,000 requests a month; 30 a day cannot exceed that.
+SUBTITLE_REQUESTS_PER_DAY = int(os.getenv("SCREENSEEKER_SUBTITLE_REQUESTS_PER_DAY", "30"))
+
+# How long to wait before asking again about a film without the subtitles.
+SUBTITLE_RECHECK_DAYS = int(os.getenv("SCREENSEEKER_SUBTITLE_RECHECK_DAYS", "30"))
+
 # --- Logging -----------------------------------------------------------------
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")

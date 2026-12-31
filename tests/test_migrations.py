@@ -198,7 +198,14 @@ def backups(db):
     return sorted(p.name for p in db.parent.glob("*.backup*"))
 
 
-HEAD = "f1c8d3b6a490"
+HEAD = "d2b7e6f4a815"
+
+
+def create_all_as_it_was():
+    """What init_db built before it ran migrations: no table added since then."""
+    newer = {"subtitle_checks", "subtitle_requests"}
+    tables = [t for t in Base.metadata.sorted_tables if t.name not in newer]
+    Base.metadata.create_all(db_session.engine, tables=tables)
 
 
 class TestInitDbUpgrades:
@@ -227,7 +234,7 @@ class TestInitDbUpgrades:
     def test_a_database_made_by_create_all_upgrades(self, migrated, path):
         """What following the README's quick start used to leave behind."""
         cfg, db = migrated
-        Base.metadata.create_all(db_session.engine)
+        create_all_as_it_was()
 
         db_session.init_db() if path == "init_db" else command.upgrade(cfg, "head")
 
@@ -242,7 +249,7 @@ class TestInitDbUpgrades:
         """
         cfg, db = migrated
         command.upgrade(cfg, "a3f7c1d9e2b4")
-        Base.metadata.create_all(db_session.engine)
+        create_all_as_it_was()
         seed(db)
 
         db_session.init_db() if path == "init_db" else command.upgrade(cfg, "head")
@@ -265,7 +272,7 @@ class TestInitDbUpgrades:
         )
         conn.commit()
         conn.close()
-        Base.metadata.create_all(db_session.engine)
+        create_all_as_it_was()
 
         db_session.init_db()
 
