@@ -62,6 +62,11 @@
         </p>
       {% endif %}
 
+      {% if reasons %}
+        <h2 class="detail__why">Reasons to watch it</h2>
+        {% include "partials/reasons.html" %}
+      {% endif %}
+
       {% if film.overview %}<p class="detail__overview">{{ film.overview }}</p>{% endif %}
 
       <p class="detail__checked">{{ film.cache_age_days|days }}{% if film.is_stale %} · stale{% endif %}</p>

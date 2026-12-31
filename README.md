@@ -62,6 +62,34 @@ Start it with `screenseeker serve` and open `http://127.0.0.1:8000`. The pages:
   Matches the app is unsure of are marked "Check match" and stay off Tonight
   until you confirm them; the Library links to the list.
 
+### Reasons to watch a film
+
+Each film on Tonight carries its best reason to watch it. "Pick for me" and the
+film's page show up to two, of different kinds, in this order:
+
+1. **Loved by someone you know** — among a director's ten favourites, picked in
+   the Criterion Closet, or on Barack Obama's yearly list. A director or actor
+   counts when somebody in the household gave one of their films 4 or more. A
+   film in the ten favourites of five directors or more counts too.
+2. **Made by someone you like** — the same director or actor as a film rated 4
+   or more.
+3. **Prizes** — the biggest one: Oscars, main festivals, Césars, BAFTAs, Golden
+   Globes, Goyas and European Film Awards. A prize won comes before a nomination.
+
+A film with none of these shows no reason.
+
+The nightly `screenseeker discover` downloads the lists again once they are a week
+old, and keeps the last good copy when a site is down. No key is needed, and the
+sites are never told which films you list. The lists are not in this repository:
+
+- Directors' favourites: [Sight and Sound's 2022 poll](https://www.bfi.org.uk/sight-and-sound/greatest-films-all-time),
+  as collected by [SightSoundNetwork](https://github.com/ssitari/SightSoundNetwork).
+- Criterion Closet: [criterion-collection-stats](https://github.com/suoken/criterion-collection-stats).
+- Prizes: [Wikidata](https://www.wikidata.org).
+
+Barack Obama's list is kept by hand in `src/screenseeker/services/obama.py`; add each
+new year there.
+
 ### Subtitles
 
 If the household needs subtitles in one language, pick it under "Subtitles we
@@ -142,7 +170,7 @@ The CLI is plumbing: set up, keep fresh, serve.
 | `screenseeker members remove <username>` | Remove a member, their entries, and films nobody else wants. |
 | `screenseeker sync` | Scrape every member's watchlist. `--member <username>` does just one. |
 | `screenseeker refresh` | Fetch TMDB availability + runtime for films whose cache is stale. |
-| `screenseeker discover` | Update film suggestions for the Discover page. |
+| `screenseeker discover` | Update film suggestions and the reasons to watch a film. |
 | `screenseeker serve` | Start the web app (`--host`, `--port`, `--reload`). |
 
 `refresh` only touches films older than the cache TTL (7 days) or never checked.

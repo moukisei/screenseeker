@@ -1,0 +1,6 @@
+{# Why to watch a film, best reason first, each with what backs it up. #}
+<ul class="why">
+  {% for reason in reasons %}
+    <li><b>{{ reason.text }}</b>{% if reason.detail %} <span>{{ reason.detail }}</span>{% endif %}</li>
+  {% endfor %}
+</ul>

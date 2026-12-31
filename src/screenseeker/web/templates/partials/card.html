@@ -56,6 +56,21 @@
     </div>
 
     {#
+      Tonight only: the best reason to watch it. The line is there even when
+      empty, so the badges below stay level across a row. The template holds
+      the full list, for the "Pick for me" window.
+    #}
+    {% if reasons is defined %}
+      {% set why = reasons.get(film.id, []) %}
+      <p class="card__reason">{{ why[0].text if why }}</p>
+      {% if why %}
+        <template class="card__why">
+          {% with reasons = why %}{% include "partials/reasons.html" %}{% endwith %}
+        </template>
+      {% endif %}
+    {% endif %}
+
+    {#
       Where to watch, then whether that has the subtitles, one under the other
       on every card.
 
