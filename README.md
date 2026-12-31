@@ -68,8 +68,8 @@ If the household needs subtitles in one language, pick it under "Subtitles we
 need" on the Profile page and set `STREAMING_AVAILABILITY_API_KEY`. Library,
 Tonight and each film's page then say whether a film has them where you would
 watch it: **EN subs**, **No EN subs**, or **EN subs ?** when nobody has said.
-Films that have them come first, then the usual order applies. No film is
-hidden.
+Tonight puts the films that have them first; the Library keeps the order you
+choose. No film is hidden.
 
 The answers come from the [Streaming Availability API](https://www.movieofthenight.com/about/api),
 whose free plan allows 1,000 requests a month, so the app asks sparingly. TMDB

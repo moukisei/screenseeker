@@ -11,7 +11,7 @@ import pytest
 from screenseeker import settings
 from screenseeker.database.models import Film, StreamingOffer, SubtitleCheck, SubtitleRequests
 from screenseeker.exceptions import SubtitleAPIError, SubtitleQuotaError
-from screenseeker.services import library, subtitles, watch
+from screenseeker.services import subtitles, watch
 from tests.services.test_tonight import make_film
 
 PROFILE = {
@@ -345,17 +345,3 @@ class TestOrder:
 
         assert titles(PROFILE) == ["Charlie", "Bravo", "Alpha"]
         assert titles(WITHOUT_KEY) == ["Alpha", "Charlie", "Bravo"]
-
-    def test_the_library_does_so_across_pages(self, test_session, three_films):
-        first = watch.subtitled_films(test_session, PROFILE)
-        pages = [
-            library.list_films(test_session, sort="title", page=n, per_page=2, first=first)[0]
-            for n in (1, 2)
-        ]
-        assert [f.title for page in pages for f in page] == ["Bravo", "Charlie", "Delta", "Alpha"]
-
-    def test_a_film_that_left_the_service_is_not_first(self, test_session, three_films):
-        remove_offers(test_session, test_session.query(Film).filter(Film.tmdb_id == 2).one())
-        ids = watch.subtitled_films(test_session, PROFILE)
-        titles = {f.letterboxd_title for f in test_session.query(Film).filter(Film.id.in_(ids))}
-        assert titles == {"Charlie", "Delta"}

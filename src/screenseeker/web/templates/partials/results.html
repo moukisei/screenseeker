@@ -15,7 +15,6 @@
   {{ total }} film{{ '' if total == 1 else 's' }}
   {%- if filters.is_active %} match{{ 'es' if total == 1 else '' }} this filter{% endif %}
   {%- if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}
-  {%- if subtitle_language %} · {{ subtitle_language.name }} subtitles first{% endif %}
 </p>
 
 {% if films %}

@@ -35,11 +35,18 @@ def labels(html):
 
 
 @pytest.mark.parametrize("path", ["/", "/tonight"])
-def test_lists_label_every_card_and_put_subtitled_films_first(client, films, path):
-    html = client.get(path).text
-    assert sorted(labels(html)) == ["EN subs", "EN subs ?", "No EN subs"]
-    assert labels(html)[0] == "EN subs"
-    assert "English subtitles first" in html
+def test_lists_label_every_card(client, films, path):
+    assert sorted(labels(client.get(path).text)) == ["EN subs", "EN subs ?", "No EN subs"]
+
+
+def test_only_tonight_puts_subtitled_films_first(client, films):
+    tonight = client.get("/tonight").text
+    assert labels(tonight)[0] == "EN subs"
+    assert "English subtitles first" in tonight
+
+    library = client.get("/?sort=title&direction=desc").text
+    assert labels(library) == ["No EN subs", "EN subs", "EN subs ?"]
+    assert "subtitles first" not in library
 
 
 def test_the_film_page_labels_the_option(client, films, db):

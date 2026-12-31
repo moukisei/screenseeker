@@ -300,7 +300,6 @@ def index(
         direction=direction,
         page=page,
         per_page=per_page,
-        first=watch.subtitled_films(db, profile),
     )
     pages = max(1, ceil(total / per_page))
     household = member_service.list_members(db)
