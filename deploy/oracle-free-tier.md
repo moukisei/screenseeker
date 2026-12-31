@@ -239,22 +239,13 @@ ls -l /var/lib/screenseeker/backups/
 ```bash
 cd /opt/screenseeker
 sudo -u screenseeker git pull
-
-# If the update added a migration. Pass the config path too, not just the
-# database: a migration may read config.toml to backfill (the household one
-# seeds your first member from it), and without it the fallback is silently
-# worse.
-sudo -u screenseeker env \
-  SCREENSEEKER_DB_PATH=/var/lib/screenseeker/screenseeker.db \
-  SCREENSEEKER_CONFIG_PATH=/var/lib/screenseeker/config.toml \
-  .venv/bin/alembic upgrade head
-
 sudo systemctl restart screenseeker
 ```
 
-Back the database up before a migration that adds tables or moves data:
-`sudo -u screenseeker /opt/screenseeker/deploy/backup.sh` (it reads
-`SCREENSEEKER_DB_PATH` from the environment, so pass it the same way).
+The restart applies any new database migration. The database is copied first,
+to `/var/lib/screenseeker/screenseeker.db.before-<revision>.backup`; delete old
+copies once you are happy with the update. If a migration fails the service
+does not start, and `journalctl -u screenseeker` says why.
 
 Template and static changes need the restart (Jinja caches templates in
 production). Static assets are served fresh; hard-reload the browser to drop a

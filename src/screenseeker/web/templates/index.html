@@ -9,5 +9,11 @@
 #}
 {% block content %}
   {% include "partials/jobs_bar.html" %}
+  {% if doubtful_count and not filters.match %}
+    <p class="warn">
+      {{ doubtful_count }} film{{ '' if doubtful_count == 1 else 's' }} may be matched to the wrong
+      TMDB entry. <a href="/?match=doubtful">Check {{ 'it' if doubtful_count == 1 else 'them' }}</a>
+    </p>
+  {% endif %}
   {% include "partials/library.html" %}
 {% endblock %}

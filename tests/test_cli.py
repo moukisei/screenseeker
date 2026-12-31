@@ -10,9 +10,14 @@ from unittest.mock import patch
 from click.testing import CliRunner
 
 from screenseeker.cli import cli
+from screenseeker.database import get_session, init_db
+from screenseeker.database.models import Film
+from screenseeker.enrichers.enrichment_models import EnrichmentResult, TMDBMovieInfo
 from screenseeker.services import FilmSummary, MemberOut
 from screenseeker.services.enrichment import EnrichmentReport, FilmError
+from screenseeker.services.library import get_or_create_film
 from screenseeker.services.sync import SyncReport
+from tests.conftest import own
 
 MOCK_CFG = {
     "letterboxd": {"username": "testuser"},
@@ -194,6 +199,40 @@ class TestSyncCommand:
 class TestRefreshCommand:
     def test_help(self):
         assert CliRunner().invoke(cli, ["refresh", "--help"]).exit_code == 0
+
+    def test_cancelling_keeps_the_films_already_refreshed(self, monkeypatch):
+        """It says "films already refreshed are saved". They have to be."""
+        init_db()
+        with get_session() as session:
+            for title in ("Heat", "Casino"):
+                film, _ = get_or_create_film(session, title, 1995)
+                own(session, film)
+
+        class Interrupted:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def enrich(self, title, year=None):
+                if title == "Casino":
+                    raise KeyboardInterrupt
+                return EnrichmentResult(
+                    query_title=title,
+                    tmdb_movie=TMDBMovieInfo(tmdb_id=949, title=title, year=1995),
+                    match_confidence="exact",
+                )
+
+        monkeypatch.setattr("screenseeker.cli.user_config.load_config", lambda: {})
+        monkeypatch.setattr("screenseeker.cli.build_enricher", lambda cfg: Interrupted())
+
+        result = CliRunner().invoke(cli, ["refresh", "--yes"])
+
+        assert "already refreshed are saved" in result.output
+        with get_session() as session:
+            saved = {f.letterboxd_title: f.tmdb_id for f in session.query(Film)}
+        assert saved == {"Heat": 949, "Casino": None}
 
     @patch("screenseeker.cli.user_config.load_config", return_value=MOCK_CFG)
     @patch("screenseeker.cli.init_db")

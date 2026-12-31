@@ -103,7 +103,10 @@
         badge into an ellipsis.
       #}
       {% if not mark %}
-        {% if film.last_checked is none %}
+        {% if film.is_doubtful %}
+          <a class="badge badge--unknown" href="/film/{{ film.id }}"
+             title="This may be the wrong film on TMDB">Check match</a>
+        {% elif film.last_checked is none %}
           <span class="badge badge--unknown" title="Run screenseeker refresh">Not checked</span>
         {% elif film.offer_count == 0 %}
           <span class="badge badge--none" title="{{ film.cache_age_days|days }}">Nowhere to stream</span>

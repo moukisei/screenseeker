@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .. import settings
 from ..logger import get_logger
 from .models import Base
+from .upgrade import upgrade_database
 
 logger = get_logger(__name__)
 
@@ -67,30 +68,13 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def init_db() -> None:
     """
-    Initialize database by creating all tables if they don't exist.
+    Make the database ready to use: create it, or migrate it to this version.
 
-    This function is idempotent - safe to call multiple times.
-    Creates the data/ directory if it doesn't exist.
+    Safe to call every time; it does nothing when the schema is current. An
+    existing database is backed up beside itself before it is changed.
     """
-    # Ensure data directory exists
     DATABASE_DIR.mkdir(parents=True, exist_ok=True)
-
-    # Check if database exists
-    db_exists = DATABASE_PATH.exists()
-
-    if not db_exists:
-        logger.info(f"Creating new database at {DATABASE_PATH}")
-    else:
-        logger.debug(f"Database already exists at {DATABASE_PATH}")
-
-    # Create all tables (idempotent)
-    Base.metadata.create_all(bind=engine)
-
-    if not db_exists:
-        logger.info("Database initialized successfully")
-        logger.info("Tables created: films, streaming_offers")
-    else:
-        logger.debug("Database tables verified")
+    upgrade_database(engine, DATABASE_PATH)
 
 
 @contextmanager

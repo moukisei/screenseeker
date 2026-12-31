@@ -13,11 +13,14 @@ from pathlib import Path
 
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from fastapi.testclient import TestClient
 
-# Every revision after the initial schema that alters an existing table. A new
-# one belongs here, so the downgrade test walks back over it.
-REVISIONS_ALTERING_FILMS = ["c4a1f60d8e27"]
+from screenseeker.database import session as db_session
+from screenseeker.database.models import Base
+from screenseeker.web.app import create_app
 
 # Operations SQLite cannot do in place. Inside a batch_alter_table block these
 # rebuild the table, and rebuilding `films` cascade-deletes its children.
@@ -69,8 +72,6 @@ def migrated(tmp_path):
     env.py overwrites `sqlalchemy.url` with session.DATABASE_URL, so setting
     our own path here would be ignored and the tests would find nothing.
     """
-    from screenseeker.database import session as db_session
-
     db = Path(str(db_session.DATABASE_URL).replace("sqlite:///", ""))
 
     cfg = Config("alembic.ini")
@@ -142,8 +143,7 @@ class TestNoCascadeWipe:
         seed(db)
         command.upgrade(cfg, "head")
 
-        for _ in REVISIONS_ALTERING_FILMS:
-            command.downgrade(cfg, "-1")
+        command.downgrade(cfg, "b7d4e8a91c30")
 
         assert counts(db) == (1, 1, 1)
 
@@ -155,7 +155,7 @@ class TestNoCascadeWipe:
         Pairing it with an operation that forces a table rebuild is not.
         """
         offenders = {}
-        for path in sorted(Path("migrations/versions").glob("*.py")):
+        for path in sorted(Path("src/screenseeker/migrations/versions").glob("*.py")):
             found = _rebuilding_ops_inside_batch(path.read_text())
             if found:
                 offenders[path.name] = found
@@ -178,3 +178,134 @@ class TestChainIsSound:
         command.upgrade(cfg, "head")
 
         assert counts(db) == (0, 0, 0)
+
+
+def drift():
+    """How the current database differs from what the models describe."""
+    with db_session.engine.connect() as connection:
+        return compare_metadata(MigrationContext.configure(connection), Base.metadata)
+
+
+def revision(db):
+    conn = sqlite3.connect(db)
+    try:
+        return conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def backups(db):
+    return sorted(p.name for p in db.parent.glob("*.backup*"))
+
+
+HEAD = "f1c8d3b6a490"
+
+
+class TestInitDbUpgrades:
+    """
+    init_db used to call create_all: it added tables and recorded no revision,
+    after which `alembic upgrade head` failed with "table already exists".
+    """
+
+    def test_the_migrations_and_the_models_agree(self, migrated):
+        """New databases come from the models, old ones from the chain."""
+        cfg, _ = migrated
+        command.upgrade(cfg, "head")
+        assert drift() == []
+
+    def test_a_new_database_is_current_and_needs_no_backup(self, migrated):
+        cfg, db = migrated
+
+        db_session.init_db()
+
+        assert revision(db) == HEAD
+        assert drift() == []
+        assert backups(db) == []
+        command.upgrade(cfg, "head")
+
+    @pytest.mark.parametrize("path", ["init_db", "alembic"])
+    def test_a_database_made_by_create_all_upgrades(self, migrated, path):
+        """What following the README's quick start used to leave behind."""
+        cfg, db = migrated
+        Base.metadata.create_all(db_session.engine)
+
+        db_session.init_db() if path == "init_db" else command.upgrade(cfg, "head")
+
+        assert revision(db) == HEAD
+        assert drift() == []
+
+    @pytest.mark.parametrize("path", ["init_db", "alembic"])
+    def test_a_database_partly_ahead_of_its_revision_upgrades(self, migrated, path):
+        """
+        Migrated once, then run with newer code: create_all added the household
+        and discovery tables, but could not drop the `watched` columns.
+        """
+        cfg, db = migrated
+        command.upgrade(cfg, "a3f7c1d9e2b4")
+        Base.metadata.create_all(db_session.engine)
+        seed(db)
+
+        db_session.init_db() if path == "init_db" else command.upgrade(cfg, "head")
+
+        assert revision(db) == HEAD
+        assert drift() == []
+        assert counts(db) == (1, 1, 1)
+        conn = sqlite3.connect(db)
+        assert conn.execute("SELECT letterboxd_username FROM members").fetchall() == [("alice",)]
+        conn.close()
+
+    def test_films_from_before_the_household_still_get_an_owner(self, migrated):
+        """Empty household tables must not be read as "already set up"."""
+        cfg, db = migrated
+        command.upgrade(cfg, "a3f7c1d9e2b4")
+        conn = sqlite3.connect(db)
+        conn.execute(
+            "INSERT INTO films (letterboxd_title, date_added, created_at) "
+            "VALUES ('Heat', '2026-01-01', '2026-01-01')"
+        )
+        conn.commit()
+        conn.close()
+        Base.metadata.create_all(db_session.engine)
+
+        db_session.init_db()
+
+        assert counts(db) == (1, 0, 1)
+
+    def test_an_existing_database_is_backed_up_once(self, migrated):
+        cfg, db = migrated
+        command.upgrade(cfg, "b7d4e8a91c30")
+        seed(db)
+
+        db_session.init_db()
+        db_session.init_db()
+
+        assert backups(db) == [f"{db.name}.before-{HEAD}.backup"]
+        assert counts(db.parent / backups(db)[0]) == (1, 1, 1)
+        assert revision(db.parent / backups(db)[0]) == "b7d4e8a91c30"
+
+    def test_starting_the_web_app_upgrades(self, migrated):
+        """systemd runs uvicorn on create_app, so no CLI command comes first."""
+        cfg, db = migrated
+        command.upgrade(cfg, "a3f7c1d9e2b4")
+
+        with TestClient(create_app()) as client:
+            assert client.get("/discover").status_code == 200
+
+        assert revision(db) == HEAD
+
+    def test_automatic_matches_are_rechecked_and_chosen_ones_kept(self, migrated):
+        cfg, db = migrated
+        command.upgrade(cfg, "e5b2a9c7d410")
+        conn = sqlite3.connect(db)
+        conn.executemany(
+            "INSERT INTO films (letterboxd_title, tmdb_id, match_confidence, last_checked, "
+            "date_added, created_at) VALUES (?, ?, ?, '2026-12-30', '2026-01-01', '2026-01-01')",
+            [("Kes", 1, "exact"), ("Raw", 2, "manual")],
+        )
+        conn.commit()
+
+        db_session.init_db()
+
+        rows = conn.execute("SELECT tmdb_id, match_confidence, last_checked FROM films").fetchall()
+        conn.close()
+        assert rows == [(1, None, None), (2, "manual", "2026-12-30")]

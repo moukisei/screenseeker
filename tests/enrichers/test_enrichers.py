@@ -3,6 +3,7 @@ Tests for enrichers and related functionality.
 """
 
 import pytest
+import requests
 
 from screenseeker.enrichers.base import BaseEnricher
 from screenseeker.enrichers.enrichment_models import (
@@ -11,6 +12,7 @@ from screenseeker.enrichers.enrichment_models import (
     TMDBMovieInfo,
 )
 from screenseeker.enrichers.tmdb_enricher import TMDBEnricher
+from screenseeker.exceptions import TMDBAPIError
 
 
 class TestBaseEnricher:
@@ -89,39 +91,6 @@ class TestTMDBEnricher:
         assert TMDBEnricher.OFFER_TYPE_NAMES["rent"] == "Rent"
         assert TMDBEnricher.OFFER_TYPE_NAMES["buy"] == "Buy"
 
-    def test_tmdb_enricher_calculate_match_confidence_exact(self):
-        """Test exact match confidence calculation."""
-        enricher = TMDBEnricher(api_key="test_key")
-        confidence = enricher._calculate_match_confidence("The Matrix", 1999, "The Matrix", 1999)
-        assert confidence == "exact"
-
-    def test_tmdb_enricher_calculate_match_confidence_high(self):
-        """Test high match confidence calculation."""
-        enricher = TMDBEnricher(api_key="test_key")
-        # Same title, different year
-        confidence = enricher._calculate_match_confidence("The Matrix", 1999, "The Matrix", 2000)
-        assert confidence == "high"
-
-    def test_tmdb_enricher_calculate_match_confidence_medium(self):
-        """Test medium match confidence calculation."""
-        enricher = TMDBEnricher(api_key="test_key")
-        # Partial title match
-        confidence = enricher._calculate_match_confidence("Matrix", 1999, "The Matrix", 2000)
-        assert confidence == "medium"
-
-    def test_tmdb_enricher_calculate_match_confidence_low(self):
-        """Test low match confidence calculation."""
-        enricher = TMDBEnricher(api_key="test_key")
-        # Different titles
-        confidence = enricher._calculate_match_confidence("The Matrix", 1999, "Inception", 2010)
-        assert confidence == "low"
-
-    def test_tmdb_enricher_calculate_match_confidence_no_year(self):
-        """Test match confidence with no query year."""
-        enricher = TMDBEnricher(api_key="test_key")
-        confidence = enricher._calculate_match_confidence("The Matrix", None, "The Matrix", 1999)
-        assert confidence == "exact"
-
     def test_tmdb_enricher_parse_tmdb_movie(self):
         """Test parsing TMDB movie data."""
         enricher = TMDBEnricher(api_key="test_key")
@@ -182,7 +151,7 @@ class TestTMDBEnricher:
 
         monkeypatch.setattr(enricher, "_make_request", fake_request)
 
-        result = enricher.enrich("The Matrix", 1999, fuzzy_year=False)
+        result = enricher.enrich("The Matrix", 1999)
 
         assert result.success
         assert result.tmdb_movie.runtime == 136
@@ -282,6 +251,93 @@ class TestTMDBEnricher:
         enricher = TMDBEnricher(api_key="test_key")
         country_name = enricher.COUNTRY_NAMES.get(country_code, country_code)
         assert country_name == expected_name
+
+
+class FakeResponse:
+    def __init__(self, payload=None, status=200):
+        self.payload = payload
+        self.status_code = status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            # What requests really does: the whole URL, query string included.
+            raise requests.HTTPError(
+                f"{self.status_code} Error for url: https://api.test/x?api_key=SECRET",
+                response=self,
+            )
+
+    def json(self):
+        return self.payload
+
+
+SEARCH_HIT = {"results": [{"id": 949, "title": "Heat", "release_date": "1995-12-15"}]}
+
+
+class TestTMDBFailures:
+    """A request that failed must never read as "TMDB says there is nothing"."""
+
+    @pytest.fixture
+    def tmdb(self, monkeypatch):
+        """An enricher whose HTTP layer answers from `routes`, by path ending."""
+        monkeypatch.setattr("tenacity.nap.time.sleep", lambda seconds: None)
+        enricher = TMDBEnricher(api_key="SECRET")
+        enricher.routes = {}
+
+        def get(url, params=None, timeout=None):
+            for ending, response in enricher.routes.items():
+                if url.endswith(ending):
+                    return response
+            raise AssertionError(f"unexpected request {url}")
+
+        monkeypatch.setattr(enricher.session, "get", get)
+        return enricher
+
+    def test_a_failed_details_call_raises(self, tmdb):
+        tmdb.routes = {"/search/movie": FakeResponse(SEARCH_HIT), "/949": FakeResponse(status=500)}
+
+        with pytest.raises(TMDBAPIError):
+            tmdb.enrich("Heat", 1995)
+
+    def test_a_failed_search_raises_rather_than_reporting_no_match(self, tmdb):
+        tmdb.routes = {"/search/movie": FakeResponse(status=503)}
+
+        with pytest.raises(TMDBAPIError):
+            tmdb.enrich("Heat", 1995)
+
+    def test_an_answer_without_providers_raises(self, tmdb):
+        """Absent is not empty: it would erase every offer the film has."""
+        tmdb.routes = {
+            "/search/movie": FakeResponse(SEARCH_HIT),
+            "/949": FakeResponse({"id": 949, "title": "Heat"}),
+        }
+
+        with pytest.raises(TMDBAPIError):
+            tmdb.enrich("Heat", 1995)
+
+    def test_no_search_results_is_an_answer_not_an_error(self, tmdb):
+        tmdb.routes = {"/search/movie": FakeResponse({"results": []})}
+
+        result = tmdb.enrich("Nothing Like This", 1995)
+
+        assert result.success is False
+        assert result.match_confidence == "none"
+
+    def test_an_unknown_id_is_an_answer_not_an_error(self, tmdb):
+        tmdb.routes = {"/999": FakeResponse(status=404)}
+
+        assert tmdb.enrich_by_id(999).success is False
+
+    def test_the_api_key_never_reaches_an_error_or_the_log(self, tmdb, caplog):
+        """requests puts the full URL, key included, in its messages."""
+        tmdb.logger.propagate = True
+        tmdb.routes = {"/search/movie": FakeResponse(status=401)}
+
+        with caplog.at_level("DEBUG"), pytest.raises(TMDBAPIError) as caught:
+            tmdb.enrich("Heat", 1995)
+
+        assert "401" in str(caught.value)
+        assert "SECRET" not in str(caught.value)
+        assert "SECRET" not in caplog.text
 
 
 class TestEnrichmentModels:

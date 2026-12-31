@@ -24,7 +24,7 @@ from .. import settings, user_config
 from ..enrichers.provider_names import provider_key
 from ..enrichers.tmdb_enricher import TMDBEnricher
 from ..enrichers.watch_strategy import WatchOption, WatchStrategy
-from ..exceptions import ConfigurationError, JobAlreadyRunning, TMDBNotFoundError
+from ..exceptions import ConfigurationError, JobAlreadyRunning, TMDBAPIError
 from ..services import jobs, library
 from ..services import members as member_service
 from ..services import profile as profile_service
@@ -262,6 +262,7 @@ def index(
     # select value 422s the whole form without a blank->None coerce.
     country: Annotated[Optional[str], CountryCode] = None,
     offer_type: Annotated[Optional[OfferType], BlankAsNone] = None,
+    match: Annotated[Optional[Literal["doubtful"]], BlankAsNone] = None,
     # Repeatable, so it is declared through Annotated rather than as a default
     # `Query(...)` call - a list default is what B008 exists to catch.
     members: Annotated[Optional[list[str]], Query()] = None,
@@ -281,6 +282,7 @@ def index(
         provider=provider or None,
         country=country,
         offer_type=offer_type,
+        match=match,
         members=_member_ids(members),
         member_match=member_match or "any",
     )
@@ -339,6 +341,7 @@ def index(
         return render(request, "partials/results.html", context)
 
     context["latest_job"] = jobs.latest(db)
+    context["doubtful_count"] = library.count_doubtful(db)
     return render(request, "index.html", context)
 
 
@@ -426,8 +429,15 @@ def rematch_search(
             {"film_id": film_id, "candidates": [], "error": "TMDB is not configured."},
         )
 
-    with enricher:
-        results = search_tmdb_candidates(enricher, query, year)
+    try:
+        with enricher:
+            results = search_tmdb_candidates(enricher, query, year)
+    except TMDBAPIError as failed:
+        return render(
+            request,
+            "partials/rematch_candidates.html",
+            {"film_id": film_id, "candidates": [], "error": str(failed)},
+        )
 
     candidates = [
         {
@@ -466,7 +476,7 @@ def rematch_apply(
     try:
         with enricher:
             film = rematch_film_by_id(db, enricher, film_id, tmdb_id)
-    except TMDBNotFoundError as bad:
+    except TMDBAPIError as bad:
         db.rollback()
         return RedirectResponse(
             url=f"/film/{film_id}?rematch_error={quote(str(bad))}", status_code=303

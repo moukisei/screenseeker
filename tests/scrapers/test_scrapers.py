@@ -102,7 +102,7 @@ class TestHTMLScraperIntegration:
             assert len(result.films) == 0
 
     def test_html_scraper_404_error(self):
-        """Test HTML scraper with 404 error."""
+        """A missing account is a failure, not an empty watchlist."""
         with patch("screenseeker.scrapers.html_scraper.requests.Session") as MockSession:
             mock_session = Mock()
             MockSession.return_value = mock_session
@@ -116,8 +116,58 @@ class TestHTMLScraperIntegration:
             )
             result = scraper.scrape()
 
-            assert result.success is True
-            assert len(result.films) == 0
+            assert result.success is False
+            assert "404" in result.error_message
+
+    @staticmethod
+    def _page(names, total=None):
+        """A watchlist page, with Letterboxd's own count in the heading."""
+        heading = (
+            f'<span class="js-watchlist-count">{total}&nbsp;films</span>'
+            if total is not None
+            else ""
+        )
+        items = "".join(
+            '<li class="griditem"><div class="react-component" '
+            f'data-item-full-display-name="{name}"></div></li>'
+            for name in names
+        )
+        return Mock(status_code=200, text=f"<html><body>{heading}<ul>{items}</ul></body></html>")
+
+    @staticmethod
+    def _scrape(*responses):
+        scraper = HTMLScraper(
+            base_url="https://letterboxd.com/user/watchlist", delay_between_requests=0
+        )
+        scraper.session = Mock()
+        scraper.session.get.side_effect = responses
+        return scraper.scrape()
+
+    @pytest.mark.parametrize("status", [403, 429, 500, 503])
+    def test_a_refused_page_midway_is_a_failure(self, status):
+        """
+        Pages already read are not the whole watchlist. Calling them a success
+        makes sync retire every film on the pages that were not reached.
+        """
+        result = self._scrape(self._page(["Heat (1995)"]), Mock(status_code=status, text=""))
+
+        assert result.success is False
+        assert str(status) in result.error_message
+
+    def test_reading_fewer_films_than_letterboxd_states_is_a_failure(self):
+        """A 200 with no films ends the list, unless the count says otherwise."""
+        result = self._scrape(self._page(["Heat (1995)"], total="1,274"), self._page([]))
+
+        assert result.success is False
+        assert "1 of 1274" in result.error_message
+
+    def test_reading_every_stated_film_succeeds(self):
+        result = self._scrape(
+            self._page(["Heat (1995)", "Casino (1995)"], total=2), self._page([], total=2)
+        )
+
+        assert result.success is True
+        assert len(result.films) == 2
 
     def test_html_scraper_network_error(self):
         """Test HTML scraper with network error."""

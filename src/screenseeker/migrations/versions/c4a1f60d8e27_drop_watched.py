@@ -16,6 +16,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
+from screenseeker.migrations.existing import has_column
+
 # revision identifiers, used by Alembic.
 revision: str = "c4a1f60d8e27"
 down_revision: Union[str, Sequence[str], None] = "b7d4e8a91c30"
@@ -28,8 +30,9 @@ def upgrade() -> None:
     # NOT batch_alter_table: it rebuilds the table, and the DROP cascades away
     # every streaming_offer and watchlist_entry. It did, in production.
     # Native DROP COLUMN needs SQLite 3.35+ (2021); Ubuntu 24.04 ships 3.45.
-    op.drop_column("films", "watched_at")
-    op.drop_column("films", "watched")
+    for column in ("watched_at", "watched"):
+        if has_column("films", column):
+            op.drop_column("films", column)
 
 
 def downgrade() -> None:

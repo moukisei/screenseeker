@@ -152,7 +152,6 @@ class JobRunner:
                     work,
                     enricher,
                     films,
-                    force_refresh=True,
                     on_progress=lambda done, total, title: report_progress(
                         done, total, f"Fetching {title}"
                     ),

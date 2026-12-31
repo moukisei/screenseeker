@@ -10,6 +10,7 @@ import pytest
 from screenseeker.enrichers.enrichment_models import EnrichmentResult
 from screenseeker.enrichers.enrichment_models import StreamingOffer as Offer
 from screenseeker.enrichers.enrichment_models import TMDBMovieInfo
+from screenseeker.exceptions import TMDBAPIError
 from tests.web.conftest import make_film
 
 FAKE_CFG = {"tmdb": {"api_key": "not-a-real-key", "rate_limit": 5.0, "language": "en-US"}}
@@ -151,3 +152,75 @@ class TestApply:
         response = client.post("/film/999999/rematch", data={"tmdb_id": 102})
 
         assert response.status_code == 404
+
+
+class TestTMDBDown:
+    """An outage while someone is fixing a match is a message, not a 500."""
+
+    @pytest.fixture
+    def down(self, fake_tmdb, monkeypatch):
+        def fail(*args, **kwargs):
+            raise TMDBAPIError("TMDB request failed (HTTP 503).", status_code=503)
+
+        monkeypatch.setattr(fake_tmdb, "search_candidates", fail)
+        monkeypatch.setattr(fake_tmdb, "enrich_by_id", fail)
+
+    def test_search_says_so(self, client, db, down):
+        film = make_film(db)
+
+        response = client.get(f"/film/{film.id}/rematch", params={"query": "The Matrix"})
+
+        assert response.status_code == 200
+        assert "HTTP 503" in response.text
+
+    def test_apply_says_so_and_leaves_the_film_alone(self, client, db, down):
+        film = make_film(db, tmdb_id=603)
+
+        response = client.post(
+            f"/film/{film.id}/rematch", data={"tmdb_id": 102}, follow_redirects=False
+        )
+
+        assert response.status_code == 303
+        assert "rematch_error" in response.headers["location"]
+        db.refresh(film)
+        assert film.tmdb_id == 603
+
+
+class TestDoubtfulMatches:
+    @pytest.fixture
+    def doubtful(self, db):
+        make_film(db, title="Heat", year=1995, tmdb_id=949)
+        film = make_film(db, title="The Matrix", year=1999, tmdb_id=102)
+        film.match_confidence = "medium"
+        db.commit()
+        return film
+
+    def test_the_library_points_to_them(self, client, doubtful):
+        page = client.get("/").text
+        assert "1 film may be matched" in page
+        assert "Check match" in page
+
+        only = client.get("/?match=doubtful").text
+        assert f"film-card-{doubtful.id}" in only
+        assert "1 film match" in only
+
+    def test_nothing_is_said_when_all_is_well(self, client, db):
+        make_film(db)
+        assert "may be matched" not in client.get("/").text
+
+    def test_confirming_keeps_it_and_ends_the_warning(self, client, db, doubtful, fake_tmdb):
+        assert "Yes, this is the film" in client.get(f"/film/{doubtful.id}").text
+
+        client.post(f"/film/{doubtful.id}/rematch", data={"tmdb_id": doubtful.tmdb_id})
+
+        db.refresh(doubtful)
+        assert doubtful.match_confidence == "manual"
+        assert "may be the wrong film" not in client.get(f"/film/{doubtful.id}").text
+
+    def test_a_film_without_a_match_says_so(self, client, db, doubtful):
+        doubtful.tmdb_id, doubtful.match_confidence = None, "none"
+        db.commit()
+
+        page = client.get(f"/film/{doubtful.id}").text
+        assert "no film that fits" in page
+        assert "Yes, this is the film" not in page

@@ -19,6 +19,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from .. import settings
 from ..database.models import Film, Member, StreamingOffer, WatchlistEntry
+from ..enrichers.matching import DOUBTFUL_MATCHES, title_key
 from ..enrichers.provider_names import fold, provider_key
 from ..logger import get_logger
 from .models import FilmDetail, FilmSummary, MemberRef, OfferOut
@@ -50,6 +51,10 @@ def get_or_create_film(
     scrape can store "Heat" with no year and another's "Heat (1995)". Without
     it the second scrape misses the first row and creates a duplicate, which
     then needs enriching separately and appears twice in the grid.
+
+    Failing that, a title that differs only in case, accents or punctuation is
+    the same film: Letterboxd edits titles, and each edit would otherwise retire
+    the film and add it back as a new one.
     """
     query = session.query(Film).filter(Film.letterboxd_title == title)
 
@@ -67,6 +72,9 @@ def get_or_create_film(
                 session.flush()
                 logger.info(f"Backfilled year {year} onto '{title}' (ID: {film.id})")
 
+    if film is None:
+        film = _find_respelled(session, title, year)
+
     if film:
         logger.debug(f"Found existing film: {film.full_title} (ID: {film.id})")
         return film, False
@@ -77,6 +85,21 @@ def get_or_create_film(
 
     logger.info(f"Created new film: {film.full_title} (ID: {film.id})")
     return film, True
+
+
+def _find_respelled(session: Session, title: str, year: Optional[int]) -> Optional[Film]:
+    """The film this title is a new spelling of, updated to the new spelling."""
+    query = session.query(Film)
+    if year is not None:
+        query = query.filter(Film.letterboxd_year == year)
+    key = title_key(title)
+    for film in query.order_by(Film.id.asc()):
+        if title_key(film.letterboxd_title) == key:
+            logger.info(f"'{film.letterboxd_title}' is now spelled '{title}' (ID: {film.id})")
+            film.letterboxd_title = title
+            session.flush()
+            return film
+    return None
 
 
 def record_entry(session: Session, member_id: int, film: Film) -> str:
@@ -249,6 +272,8 @@ class LibraryFilter(BaseModel):
     provider: Optional[str] = None
     country: Optional[str] = None
     offer_type: Optional[str] = None
+    # Only films whose TMDB match somebody should confirm.
+    match: Optional[Literal["doubtful"]] = None
 
     # Whose watchlists to draw from. A tuple because the model is frozen and
     # a list would make it unhashable. Empty means everyone.
@@ -295,6 +320,8 @@ class LibraryFilter(BaseModel):
             params["country"] = self.country
         if self.offer_type:
             params["offer_type"] = self.offer_type
+        if self.match:
+            params["match"] = self.match
         if self.members:
             params["members"] = ",".join(str(m) for m in self.members)
             # Only meaningful alongside a selection, and "any" is the default.
@@ -319,7 +346,7 @@ _SORT_YEAR = func.coalesce(Film.letterboxd_year, Film.tmdb_year)
 # Confidence is an ordered scale stored as text, so alphabetical sorting would
 # put "exact" after "duplicate" and "high" before "low". Rank it explicitly.
 _SORT_CONFIDENCE = case(
-    {"exact": 0, "high": 1, "medium": 2, "low": 3, "duplicate": 4, "none": 5},
+    {"manual": 0, "exact": 0, "high": 1, "medium": 2, "low": 3, "duplicate": 4, "none": 5},
     value=Film.match_confidence,
     else_=6,
 )
@@ -466,6 +493,16 @@ IS_WANTED = (
 )
 
 
+# The TMDB match may be a different film, and so may everything shown from it.
+# A film not matched yet has no confidence at all and is not doubtful.
+IS_DOUBTFUL = Film.match_confidence.in_(DOUBTFUL_MATCHES)
+
+
+def count_doubtful(session: Session) -> int:
+    """How many listed films have a match somebody should confirm."""
+    return session.query(func.count(Film.id)).filter(IS_WANTED, IS_DOUBTFUL).scalar() or 0
+
+
 def _narrow(query, filters: LibraryFilter, provider_names: list[str]):
     """Apply every active filter. Shared by the count and the page."""
     # Unconditional: films nobody lists are not part of the library.
@@ -482,6 +519,9 @@ def _narrow(query, filters: LibraryFilter, provider_names: list[str]):
                 Film.tmdb_title.ilike(like, escape="\\"),
             )
         )
+
+    if filters.match:
+        query = query.filter(IS_DOUBTFUL)
 
     predicate = _offer_predicate(filters, provider_names)
     if predicate is not None:
@@ -657,14 +697,22 @@ def offers_for_films(
     """
     Load offers for many films in one query, grouped by film.
 
-    The Tonight view needs each candidate's offers to run the watch strategy;
+    For deciding what is watchable. The Tonight view needs each candidate's offers to run the watch strategy;
     calling get_detail per film would be one query each. `countries` scopes
     the rows the same way get_detail does.
     """
     if not film_ids:
         return {}
 
-    query = session.query(StreamingOffer).filter(StreamingOffer.film_id.in_(film_ids))
+    # Doubtful films are left out: "watchable tonight" has to be about this film.
+    query = (
+        session.query(StreamingOffer)
+        .join(Film, Film.id == StreamingOffer.film_id)
+        .filter(
+            StreamingOffer.film_id.in_(film_ids),
+            or_(Film.match_confidence.is_(None), ~IS_DOUBTFUL),
+        )
+    )
     if countries:
         query = query.filter(StreamingOffer.country_code.in_([c.upper() for c in countries]))
 
