@@ -78,14 +78,6 @@ def watchable_films(session: Session, profile: dict) -> list[subtitles.Watchable
     return list(films.values())
 
 
-def subtitled_films(session: Session, profile: dict) -> set[int]:
-    """Films watchable somewhere with the household's subtitles. Lists put them first."""
-    language = profile.get("subtitle_language")
-    if not language:
-        return set()
-    return subtitles.films_with_subtitles(session, watchable_films(session, profile), language)
-
-
 class TonightPick(NamedTuple):
     """A film you could start tonight, and the option to do it on."""
 

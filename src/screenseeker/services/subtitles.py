@@ -80,20 +80,6 @@ def _checks(session: Session) -> dict[int, SubtitleCheck]:
     return {check.tmdb_id: check for check in session.query(SubtitleCheck)}
 
 
-def films_with_subtitles(session: Session, films: list[WatchableFilm], language: str) -> set[int]:
-    """Ids of the films that can be watched somewhere with the subtitles."""
-    checks = _checks(session)
-    return {
-        film.film_id
-        for film in films
-        if film.tmdb_id in checks
-        and any(
-            FilmSubtitles(checks[film.tmdb_id], language).at(where) == "yes"
-            for where in film.places
-        )
-    }
-
-
 # ==============================================================================
 # Asking the API
 # ==============================================================================

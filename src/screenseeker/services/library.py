@@ -581,7 +581,6 @@ def list_films(
     direction: Optional[str] = None,
     page: int = 1,
     per_page: int = 48,
-    first: Optional[set[int]] = None,
 ) -> tuple[list[FilmSummary], int]:
     """
     One page of the library, filtered, ordered and sliced in SQL.
@@ -592,14 +591,9 @@ def list_films(
 
     `direction` is optional: omit it (or pass anything not "asc"/"desc") to
     get `sort`'s own natural direction rather than always defaulting to one.
-
-    `first` holds film ids that go ahead of all others, whatever the sort; the
-    sort then applies within each group.
     """
     filters = filters or LibraryFilter()
     order = sort_order(sort, direction)
-    if first:
-        order = (case((Film.id.in_(first), 0), else_=1), *order)
 
     # Resolved once, shared by the count and the page.
     names = _provider_names_matching(session, filters.provider) if filters.provider else []
