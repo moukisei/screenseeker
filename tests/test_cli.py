@@ -5,8 +5,10 @@ The CLI is plumbing: set up, keep the mirror fresh, start the server. Browsing
 and filtering live in the web UI and are tested there.
 """
 
+from datetime import UTC, datetime
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 from screenseeker.cli import cli
@@ -14,7 +16,7 @@ from screenseeker.database import get_session, init_db
 from screenseeker.database.models import Film
 from screenseeker.enrichers.enrichment_models import EnrichmentResult, TMDBMovieInfo
 from screenseeker.services import FilmSummary, MemberOut
-from screenseeker.services.enrichment import EnrichmentReport, FilmError
+from screenseeker.services.enrichment import EnrichmentReport, FilmError, save_streaming_offers
 from screenseeker.services.library import get_or_create_film
 from screenseeker.services.sync import SyncReport
 from tests.conftest import own
@@ -245,6 +247,51 @@ class TestRefreshCommand:
 
         assert result.exit_code == 0
         assert "fresh" in result.output.lower()
+
+    @pytest.mark.parametrize(
+        "key, args, asked",
+        [("abc", ["--yes"], [949]), ("", ["--yes"], []), ("abc", ["--dry-run"], [])],
+    )
+    def test_looks_up_subtitles_even_when_nothing_is_stale(self, monkeypatch, key, args, asked):
+        """The first round takes several nights; TMDB is only stale once a week."""
+        init_db()
+        with get_session() as session:
+            film, _ = get_or_create_film(session, "Heat", 1995)
+            film.tmdb_id = 949
+            film.last_checked = datetime.now(UTC)
+            own(session, film)
+            save_streaming_offers(
+                session,
+                film.id,
+                [
+                    {
+                        "country_code": "FR",
+                        "country_name": "France",
+                        "provider_id": 8,
+                        "provider_name": "Netflix",
+                        "monetization_type": "flatrate",
+                    }
+                ],
+            )
+
+        seen = []
+        subscription = {
+            "provider_names": ["Netflix"],
+            "vpn_enabled": False,
+            "available_countries": "all",
+        }
+        cfg = {"profile": {"base_country": "FR", "subscriptions": [subscription]}}
+        monkeypatch.setattr("screenseeker.cli.user_config.load_config", lambda: cfg)
+        monkeypatch.setattr("screenseeker.settings.SUBTITLE_API_KEY", key)
+        monkeypatch.setattr(
+            "screenseeker.cli.SubtitleClient.fetch",
+            lambda self, tmdb_id: seen.append(tmdb_id) or {},
+        )
+
+        result = CliRunner().invoke(cli, ["refresh", *args])
+
+        assert result.exit_code == 0, result.output
+        assert seen == asked
 
     @patch("screenseeker.cli.user_config.load_config", return_value=MOCK_CFG)
     @patch("screenseeker.cli.init_db")

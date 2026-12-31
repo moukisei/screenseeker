@@ -25,6 +25,7 @@ SHELL=/bin/bash
 # Keep the mirror fresh: refresh availability for every stale film, nightly at
 # 04:00. --yes skips the confirmation prompt. This is the same work the web
 # Refresh button does; running it here means the data is fresh before you look.
+# It also looks up subtitles, which the web button does not.
 0 4 * * * screenseeker set -a; . /etc/screenseeker.env; /opt/screenseeker/.venv/bin/screenseeker refresh --yes >> /var/lib/screenseeker/refresh.log 2>&1
 
 # Snapshot the database every day at 03:30, before the refresh writes to it.

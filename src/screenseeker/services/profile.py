@@ -62,6 +62,9 @@ class ProfileForm(BaseModel):
     vpn_priority: str = ""
     subscriptions: list[SubscriptionForm] = Field(default_factory=list)
 
+    # A code from user_config.SUBTITLE_LANGUAGES, or "" for no subtitle labels.
+    subtitle_language: str = user_config.DEFAULT_SUBTITLE_LANGUAGE
+
     # Never the key itself: only where it comes from, so the template can say
     # "set" without ever holding the secret.
     key_source: str = KEY_UNSET
@@ -112,6 +115,7 @@ def load_form() -> ProfileForm:
         max_vpn_suggestions=prof.get("max_vpn_suggestions", 3),
         vpn_priority="\n".join(prof.get("vpn_country_priority", user_config.DEFAULT_VPN_PRIORITY)),
         subscriptions=subs,
+        subtitle_language=prof.get("subtitle_language", user_config.DEFAULT_SUBTITLE_LANGUAGE),
         key_source=key_source,
     )
 
@@ -161,6 +165,7 @@ def save_form(form: ProfileForm, *, new_api_key: Optional[str] = None) -> None:
     cfg["profile"]["vpn_country_priority"] = [
         c.upper() for c in _split(form.vpn_priority, sep="\n")
     ]
+    cfg["profile"]["subtitle_language"] = form.subtitle_language
     cfg["profile"]["subscriptions"] = [
         _subscription_to_stored(sub) for sub in form.subscriptions if not sub.is_blank
     ]

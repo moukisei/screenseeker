@@ -3,7 +3,8 @@
   and deep link taken from the offer it came from. Both are optional - TMDB
   does not supply a link for every provider.
 #}
-{% macro option_row(view) %}
+{% from "partials/subtitles.html" import subtitle_badge %}
+{% macro option_row(view, language=none) %}
   {% set opt = view.option %}
   <li class="option{% if opt.vpn_required %} option--vpn{% endif %}">
     {% if view.logo %}
@@ -30,5 +31,6 @@
         {%- if opt.vpn_required %} · VPN needed{% endif %}
       </p>
     </div>
+    {{ subtitle_badge(opt.subtitles, language) }}
   </li>
 {% endmacro %}

@@ -74,7 +74,16 @@
     {% if best %}
       <div class="strategy__block strategy__block--best">
         <h3>Best option — in {{ base_country }}, no VPN</h3>
-        <ul class="options">{{ option_row(best) }}</ul>
+        <ul class="options">{{ option_row(best, subtitle_language) }}</ul>
+      </div>
+    {% endif %}
+
+    {% if others %}
+      <div class="strategy__block">
+        <h3>Also in {{ base_country }}, no VPN</h3>
+        <ul class="options">
+          {% for view in others %}{{ option_row(view, subtitle_language) }}{% endfor %}
+        </ul>
       </div>
     {% endif %}
 
@@ -82,7 +91,7 @@
       <div class="strategy__block">
         <h3>On your subscriptions, elsewhere</h3>
         <ul class="options">
-          {% for view in vpn_options %}{{ option_row(view) }}{% endfor %}
+          {% for view in vpn_options %}{{ option_row(view, subtitle_language) }}{% endfor %}
         </ul>
       </div>
     {% endif %}

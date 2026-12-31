@@ -11,6 +11,7 @@
   fallback) inherits it rather than each recomputing provider_color, so the
   whole card reads as that provider's colour, not just the small badge.
 #}
+{% from "partials/subtitles.html" import subtitle_badge %}
 <article class="card{% if mark %} card--marked{% endif %}" id="film-card-{{ film.id }}"
          {% if mark %}style="--fill: {{ mark.provider|provider_color }}"{% endif %}>
 
@@ -58,10 +59,11 @@
       One row for both pills, so a card with a ▶ mark is no taller than one
       without: the flex row holds its height whether or not the mark is there.
 
-      `mark` is the best base-country, no-VPN option for this film, when it has
-      one. It links straight to the provider so the card is one click from
-      playing. The grid and Tonight both pass it; the stale view does not, and
-      the block simply vanishes.
+      `mark` is the best way to watch this film on a subscription, when it has
+      one: without a VPN on Tonight, possibly with one in the Library. It links
+      straight to the provider so the card is one click from playing. The grid
+      and Tonight both pass it; the stale view does not, and the block simply
+      vanishes.
 
       The availability pill is what a grid row can know cheaply. Which of those
       offers is on a subscription the user holds needs the offer rows joined
@@ -84,16 +86,24 @@
 
     <div class="card__badges">
       {% if mark %}
+        {% if mark.vpn_country %}
+          {% set mark_name = mark.provider ~ ' ' ~ mark.vpn_country ~ ' · VPN' %}
+          {% set mark_title = 'On a subscription you hold, with your VPN set to ' ~ mark.vpn_country %}
+        {% else %}
+          {% set mark_name = mark.provider %}
+          {% set mark_title = 'On a subscription you hold, no VPN' %}
+        {% endif %}
         {% if mark.url %}
           <a class="badge badge--best" href="{{ mark.url }}" target="_blank"
-             rel="noopener noreferrer" title="Watch now in your base country, no VPN">
-            {{ mark_logo(mark) }}{{ mark.provider }}
+             rel="noopener noreferrer" title="{{ mark_title }}">
+            {{ mark_logo(mark) }}{{ mark_name }}
           </a>
         {% else %}
-          <span class="badge badge--best" title="On a subscription you hold, no VPN">
-            {{ mark_logo(mark) }}{{ mark.provider }}
+          <span class="badge badge--best" title="{{ mark_title }}">
+            {{ mark_logo(mark) }}{{ mark_name }}
           </span>
         {% endif %}
+        {{ subtitle_badge(mark.subtitles, subtitle_language) }}
       {% endif %}
 
       {#

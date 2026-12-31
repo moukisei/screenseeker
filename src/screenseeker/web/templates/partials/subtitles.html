@@ -1,0 +1,15 @@
+{#
+  Whether one way to watch has the household's subtitles. `language` is the
+  one from the profile; without one nothing is looked up and nothing shows.
+#}
+{% macro subtitle_badge(status, language) %}
+  {%- if language and status %}
+    {%- if status == 'yes' %}
+      <span class="badge badge--subs badge--subs-yes" title="{{ language.name }} subtitles">{{ language.short }} subs</span>
+    {%- elif status == 'no' %}
+      <span class="badge badge--subs badge--subs-no" title="No {{ language.name }} subtitles">No {{ language.short }} subs</span>
+    {%- else %}
+      <span class="badge badge--subs badge--subs-unknown" title="{{ language.name }} subtitles: not known">{{ language.short }} subs ?</span>
+    {%- endif %}
+  {%- endif %}
+{% endmacro %}

@@ -230,12 +230,18 @@ def _decorate(options: list[WatchOption], index) -> list[OptionView]:
     return views
 
 
+def _subtitle_language(profile: dict) -> Optional[user_config.Language]:
+    """The language the subtitle labels are about, or None for no labels."""
+    return user_config.SUBTITLE_LANGUAGES.get(profile.get("subtitle_language", ""))
+
+
 def _strategy_context(detail: FilmDetail, strategy: WatchStrategy) -> dict:
     index = _offer_index(detail.offers)
     best = _decorate([strategy.best_option], index)[0] if strategy.best_option else None
 
     return {
         "best": best,
+        "others": _decorate(strategy.base_country_others, index),
         "vpn_options": _decorate(strategy.vpn_options, index),
         "alternatives": _decorate(strategy.base_country_alternatives, index),
         "not_owned": _decorate(strategy.not_owned_options, index),
@@ -288,7 +294,13 @@ def index(
     )
 
     films, total = library.list_films(
-        db, filters=filters, sort=sort, direction=direction, page=page, per_page=per_page
+        db,
+        filters=filters,
+        sort=sort,
+        direction=direction,
+        page=page,
+        per_page=per_page,
+        first=watch.subtitled_films(db, profile),
     )
     pages = max(1, ceil(total / per_page))
     household = member_service.list_members(db)
@@ -330,8 +342,9 @@ def index(
         # rows unreachable.
         "household": household,
         "household_size": len(household),
-        # The "watchable tonight" badge per card, for this page's films only.
-        "card_marks": watch.tonight_marks(db, [f.id for f in films], profile=profile),
+        # Where to watch, per card, for this page's films only.
+        "subtitle_language": _subtitle_language(profile),
+        "card_marks": watch.library_marks(db, [f.id for f in films], profile=profile),
     }
 
     if is_htmx(request):
@@ -387,6 +400,7 @@ def film_detail(
         "base_country": profile["base_country"],
         "rematched": bool(rematched),
         "rematch_error": rematch_error,
+        "subtitle_language": _subtitle_language(profile),
         **_strategy_context(detail, strategy),
     }
     return render(request, "film.html", context)
@@ -506,6 +520,7 @@ def tonight_view(request: Request, db: DbSession, profile: Profile) -> HTMLRespo
         {
             "picks": picks,
             "marks": marks,
+            "subtitle_language": _subtitle_language(profile),
             "base_country": profile["base_country"],
             "household_size": member_service.count_members(db),
         },
@@ -623,6 +638,8 @@ def profile_form(request: Request, db: DbSession, error: Optional[str] = None) -
         "profile.html",
         {
             "form": profile_service.load_form(),
+            "subtitle_languages": user_config.SUBTITLE_LANGUAGES,
+            "subtitle_key_set": bool(settings.SUBTITLE_API_KEY),
             "household": member_service.list_members(db),
             "member_error": error,
             "latest_job": jobs.latest(db),
@@ -832,7 +849,10 @@ def _parse_profile_form(data) -> profile_service.ProfileForm:
         max_vpn = 3
     max_vpn = max(0, min(20, max_vpn))
 
+    language = str(data.get("subtitle_language", user_config.DEFAULT_SUBTITLE_LANGUAGE))
+
     return profile_service.ProfileForm(
+        subtitle_language=language if language in user_config.SUBTITLE_LANGUAGES else "",
         base_country=str(data.get("base_country") or "FR"),
         max_vpn_suggestions=max_vpn,
         vpn_priority=str(data.get("vpn_priority") or ""),

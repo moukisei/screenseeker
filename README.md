@@ -62,6 +62,26 @@ Start it with `screenseeker serve` and open `http://127.0.0.1:8000`. The pages:
   Matches the app is unsure of are marked "Check match" and stay off Tonight
   until you confirm them; the Library links to the list.
 
+### Subtitles
+
+If the household needs subtitles in one language, pick it under "Subtitles we
+need" on the Profile page and set `STREAMING_AVAILABILITY_API_KEY`. Library,
+Tonight and each film's page then say whether a film has them where you would
+watch it: **EN subs**, **No EN subs**, or **EN subs ?** when nobody has said.
+Films that have them come first, then the usual order applies. No film is
+hidden.
+
+The answers come from the [Streaming Availability API](https://www.movieofthenight.com/about/api),
+whose free plan allows 1,000 requests a month, so the app asks sparingly. TMDB
+is still what says where films stream. After the nightly `screenseeker refresh`,
+only films new on one of your subscriptions are looked up, and films without
+the subtitles are asked about again every 30 days. It stops at 30 requests a day
+and carries on the next night. The web Refresh button uses none.
+
+Without a key the app has no labels and works as it does otherwise.
+
+### Background jobs
+
 `sync` and `refresh` can also be launched from the web UI (the buttons at the
 top of the Library). They run as background jobs; a running job survives page
 navigation and only one of each kind runs at a time.
@@ -216,6 +236,9 @@ deployment-specific is best set here rather than in the config file.
 | Variable | Default | Purpose |
 |---|---|---|
 | `TMDB_API_KEY` | — | TMDB key. Overrides the config file; keeps the key out of `config.toml`. |
+| `STREAMING_AVAILABILITY_API_KEY` | *(empty)* | Turns on [subtitle labels](#subtitles). Set it on one installation only: the monthly quota is per key. |
+| `SCREENSEEKER_SUBTITLE_REQUESTS_PER_DAY` | `30` | Most subtitle requests in a day. 30 stays inside the free plan. |
+| `SCREENSEEKER_SUBTITLE_RECHECK_DAYS` | `30` | How long before asking again about a film without the subtitles. |
 | `SCREENSEEKER_PASSWORD` | *(empty)* | Set it to require a login. Empty = open app. |
 | `SCREENSEEKER_SECRET_KEY` | *(derived from password)* | Signs the session cookie. Set it (`openssl rand -hex 32`) so a password change doesn't log every device out. |
 | `SCREENSEEKER_COOKIE_SECURE` | `true` | Cookie only sent over HTTPS. Keep true behind TLS; false only for local http testing. |

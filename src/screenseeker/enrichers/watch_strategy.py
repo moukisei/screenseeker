@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -8,6 +8,11 @@ from ..enrichers.enrichment_models import EnrichmentResult, StreamingOffer
 from .provider_names import provider_key
 
 logger = get_logger(__name__)
+
+# Whether an option has the subtitles the household needs.
+SubtitleStatus = Literal["yes", "no", "unknown"]
+# What to prefer among options that are otherwise equal.
+_SUBTITLE_RANK = {"yes": 0, "unknown": 1, "no": 2, None: 1}
 
 
 class WatchOption(BaseModel):
@@ -22,6 +27,14 @@ class WatchOption(BaseModel):
     offer_type: str = Field(..., description="Offer type: flatrate, rent, buy, etc.")
     priority_score: int = Field(..., description="Priority score (lower is better)")
     via_bundle: Optional[str] = Field(None, description="If accessed via bundle (e.g., 'Canal+')")
+    subtitles: Optional[SubtitleStatus] = Field(
+        None, description="Subtitles in the household's language; None when not looked up"
+    )
+
+    @property
+    def subtitle_rank(self) -> int:
+        """Lower is better."""
+        return _SUBTITLE_RANK[self.subtitles]
 
 
 class WatchStrategy(BaseModel):
@@ -29,6 +42,12 @@ class WatchStrategy(BaseModel):
 
     # Best option (no VPN needed in base country)
     best_option: Optional[WatchOption] = Field(None, description="Best option (no VPN)")
+
+    # The other subscriptions showing it at home. Only filled in when subtitles
+    # are looked up, where it explains why best_option was preferred.
+    base_country_others: list[WatchOption] = Field(
+        default_factory=list, description="Other owned options, no VPN"
+    )
 
     # VPN options on owned subscriptions
     vpn_options: list[WatchOption] = Field(default_factory=list, description="VPN options")
@@ -108,6 +127,15 @@ class WatchStrategyAnalyzer:
 
         return country_code in available
 
+    def can_watch(self, provider_name: str, country_code: str) -> bool:
+        """Whether a subscription offer there is one the user can play, VPN included."""
+        subscription = self._match_provider(provider_name)
+        if not subscription or not self._is_available_in_country(subscription, country_code):
+            return False
+        if country_code == self.base_country:
+            return True
+        return bool(subscription.get("vpn_enabled", False) and self.max_vpn_suggestions)
+
     def _get_country_priority_score(self, country_code: str) -> int:
         """
         Get priority score for a country (lower is better).
@@ -173,13 +201,20 @@ class WatchStrategyAnalyzer:
 
         return self.analyze_offers(enrichment_result.streaming_offers)
 
-    def analyze_offers(self, streaming_offers: list) -> WatchStrategy:
+    def analyze_offers(
+        self,
+        streaming_offers: list,
+        subtitles: Optional[Callable[[str, str], SubtitleStatus]] = None,
+    ) -> WatchStrategy:
         """
         Rank offers against the user's subscriptions.
 
         Takes any offer objects exposing provider_name, country_code,
         country_name and offer_type, so it serves both the enricher's model
         and the persisted one without a conversion step.
+
+        `subtitles` tells, for a country and a provider, whether the household's
+        subtitles are there. Given it, options that have them come first.
         """
         logger.info(f"Analyzing watch strategy for {len(streaming_offers)} offers")
 
@@ -203,7 +238,7 @@ class WatchStrategyAnalyzer:
                 not_owned_offers.append(self._as_unowned_option(offer))
 
         # Separate base country vs VPN options
-        best_option = None
+        at_home = []
         vpn_options = []
         all_owned = []
 
@@ -222,23 +257,29 @@ class WatchStrategyAnalyzer:
             watch_option = self._create_watch_option(
                 offer, subscription, vpn_required, priority_score
             )
+            if subtitles:
+                status = subtitles(offer.country_code, offer.provider_name)
+                watch_option = watch_option.model_copy(update={"subtitles": status})
 
             all_owned.append(watch_option)
 
             # Categorize
-            if in_base_country and not best_option:
-                # First option in base country is best
-                best_option = watch_option
-            elif in_base_country:
-                # Additional options in base country (tie)
-                if best_option.priority_score == priority_score:
-                    vpn_options.append(watch_option)  # Show as alternative
+            if in_base_country:
+                at_home.append(watch_option)
             elif vpn_enabled:
-                # VPN option
                 vpn_options.append(watch_option)
 
+        # Subtitles decide first, then the order offers came in. Without
+        # subtitles every rank is equal and the first offer is best.
+        at_home.sort(key=lambda x: x.subtitle_rank)
+        best_option = at_home[0] if at_home else None
+        others = at_home[1:]
+        if not subtitles:
+            vpn_options = others + vpn_options
+            others = []
+
         # Sort VPN options by priority and limit to max suggestions
-        vpn_options.sort(key=lambda x: x.priority_score)
+        vpn_options.sort(key=lambda x: (x.subtitle_rank, x.priority_score))
         vpn_options = vpn_options[: self.max_vpn_suggestions]
 
         # Get rent/buy alternatives in base country
@@ -261,6 +302,7 @@ class WatchStrategyAnalyzer:
 
         strategy = WatchStrategy(
             best_option=best_option,
+            base_country_others=others,
             vpn_options=vpn_options,
             base_country_alternatives=base_country_alternatives,
             all_owned_options=all_owned,

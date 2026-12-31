@@ -7,7 +7,8 @@
   <h1>Tonight</h1>
   <p class="tonight__lede">
     Streaming in {{ base_country }} on something you already pay for — no VPN.
-    Most wanted first: what the most of you have on your watchlists.
+    {% if subtitle_language %}{{ subtitle_language.name }} subtitles first, then most wanted:
+    {% else %}Most wanted first:{% endif %} what the most of you have on your watchlists.
   </p>
 
   {% if picks %}
