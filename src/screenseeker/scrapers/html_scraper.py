@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -52,12 +53,27 @@ class HTMLScraper(BaseScraper):
         """
         Scrape all films from the Letterboxd profile.
 
+        Succeeds only when the whole list was read. Sync drops whatever a
+        successful scrape did not return, so a run cut short by a rate limit
+        has to be a failure, however many pages it got through.
+
         Returns:
             ScrapingResult containing the scraped films and metadata
         """
         self.logger.info("Starting HTML scraping...")
         films: list[Film] = []
         page = 1
+        items_seen = 0
+        stated_total: Optional[int] = None
+
+        def failure(message: str) -> ScrapingResult:
+            return ScrapingResult(
+                films=films,
+                total_pages_scraped=page - 1,
+                success=False,
+                error_message=message,
+                source="html",
+            )
 
         try:
             while True:
@@ -71,7 +87,7 @@ class HTMLScraper(BaseScraper):
                     self.logger.warning(
                         f"Received status code {response.status_code} for page {page}"
                     )
-                    break
+                    return failure(f"Letterboxd returned {response.status_code} for page {page}.")
 
                 # Save raw HTML if requested
                 if self.save_raw_data:
@@ -80,6 +96,8 @@ class HTMLScraper(BaseScraper):
                 # Parse the HTML
                 soup = BeautifulSoup(response.text, "html.parser")
                 grid_items = soup.select(".griditem")
+                if stated_total is None:
+                    stated_total = self._stated_total(soup)
 
                 # If no films found on the page, stop
                 if not grid_items:
@@ -87,6 +105,7 @@ class HTMLScraper(BaseScraper):
                     break
 
                 # Extract films from grid items
+                items_seen += len(grid_items)
                 page_films = self._extract_films_from_grid(grid_items)
                 films.extend(page_films)
                 self.logger.info(f"Found {len(page_films)} films on page {page}")
@@ -94,29 +113,27 @@ class HTMLScraper(BaseScraper):
                 page += 1
                 time.sleep(self.delay)  # Rate limiting
 
+            if stated_total is not None and items_seen < stated_total:
+                return failure(f"Only read {items_seen} of {stated_total} films.")
+
             return ScrapingResult(
                 films=films, total_pages_scraped=page - 1, success=True, source="html"
             )
 
         except requests.RequestException as e:
             self.logger.error(f"Request failed: {e}")
-            return ScrapingResult(
-                films=films,
-                total_pages_scraped=page - 1,
-                success=False,
-                error_message=f"Request error: {str(e)}",
-                source="html",
-            )
+            return failure(f"Request error: {str(e)}")
 
         except Exception as e:
             self.logger.error(f"Unexpected error during scraping: {e}", exc_info=True)
-            return ScrapingResult(
-                films=films,
-                total_pages_scraped=page - 1,
-                success=False,
-                error_message=f"Unexpected error: {str(e)}",
-                source="html",
-            )
+            return failure(f"Unexpected error: {str(e)}")
+
+    @staticmethod
+    def _stated_total(soup: BeautifulSoup) -> Optional[int]:
+        """The "279 films" in the page heading, or None when it is not there."""
+        tag = soup.select_one(".js-watchlist-count")
+        digits = re.sub(r"\D", "", tag.get_text()) if tag else ""
+        return int(digits) if digits else None
 
     def _save_html_response(self, html_content: str, page_number: int) -> None:
         """

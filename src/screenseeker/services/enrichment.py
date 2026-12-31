@@ -17,14 +17,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from .. import settings
 from ..database.models import Film, StreamingOffer
-from ..enrichers.enrichment_models import EnrichmentResult
+from ..enrichers.enrichment_models import EnrichmentResult, TMDBMovieInfo
+from ..enrichers.matching import (
+    GOOD_MATCHES,
+    MANUAL_MATCH,
+    SETTLED_MATCHES,
+    confidence,
+)
 from ..enrichers.tmdb_enricher import TMDBEnricher
 from ..exceptions import ConfigurationError, TMDBNotFoundError
 from ..logger import get_logger
 from ..user_config import get_tmdb_api_key
-from .library import IS_WANTED, get_or_create_film, merge_films, offer_counts
+from .library import IS_WANTED, merge_films, offer_counts
 from .models import FilmSummary
 
 logger = get_logger(__name__)
@@ -97,22 +102,6 @@ def stale_films(session: Session, days: int = 7) -> list[Film]:
     )
 
 
-def needs_refresh(film: Film, days: int = settings.CACHE_TTL_DAYS) -> bool:
-    """
-    Whether one film's streaming data has aged out.
-
-    A film that was never checked is stale, not fresh.
-    """
-    if film.last_checked is None:
-        return True
-
-    last_checked = film.last_checked
-    if last_checked.tzinfo is None:
-        last_checked = last_checked.replace(tzinfo=UTC)
-
-    return last_checked < datetime.now(UTC) - timedelta(days=days)
-
-
 def select_stale(
     session: Session, days: int = 7, limit: Optional[int] = None
 ) -> tuple[list[FilmSummary], int]:
@@ -138,7 +127,6 @@ def enrich_films(
     enricher: TMDBEnricher,
     films: list[FilmSummary],
     *,
-    force_refresh: bool = False,
     on_progress: Optional[ProgressCallback] = None,
 ) -> EnrichmentReport:
     """
@@ -156,13 +144,10 @@ def enrich_films(
             on_progress(index, total, film.full_title)
 
         try:
-            enrich_and_save_film(
-                session,
-                enricher,
-                film.title,
-                film.year,
-                force_refresh=force_refresh,
-            )
+            row = session.get(Film, film.id)
+            # Gone when an earlier film in this run turned out to be the same one.
+            if row is not None:
+                refresh_film(session, enricher, row)
             succeeded += 1
         except Exception as exc:  # noqa: BLE001 - recorded, not swallowed
             logger.warning(f"Enrichment failed for '{film.full_title}': {exc}")
@@ -240,39 +225,31 @@ def save_streaming_offers(
     return len(offers)
 
 
-def create_film_from_enrichment(
-    session: Session,
-    letterboxd_title: str,
-    letterboxd_year: Optional[int],
-    enrichment: EnrichmentResult,
-) -> Film:
-    """Add a film that TMDB matched, with its offers."""
-    tmdb_movie = enrichment.tmdb_movie
-    year_mismatch = bool(letterboxd_year and tmdb_movie.year and letterboxd_year != tmdb_movie.year)
-
-    now = datetime.now(UTC)
-    film = Film(
-        letterboxd_title=letterboxd_title,
-        letterboxd_year=letterboxd_year,
-        match_confidence=enrichment.match_confidence,
-        year_mismatch=year_mismatch,
-        date_added=now,
-        last_checked=now,
-    )
-    _apply_tmdb_fields(film, tmdb_movie)
-
-    session.add(film)
-    session.flush()  # Assign the ID before the offers reference it.
-
-    if enrichment.streaming_offers:
-        save_streaming_offers(
-            session, film.id, [_offer_to_row(o) for o in enrichment.streaming_offers]
-        )
-
-    if year_mismatch:
-        logger.warning(f"Year mismatch: Letterboxd={letterboxd_year}, TMDB={tmdb_movie.year}")
-
+def _forget_match(session: Session, film: Film) -> Film:
+    """Drop everything that came from TMDB, offers included. Nothing fitted."""
+    film.tmdb_id = None
+    film.tmdb_title = None
+    film.tmdb_year = None
+    film.tmdb_release_date = None
+    film.poster_path = None
+    film.overview = None
+    film.vote_average = None
+    film.runtime = None
+    film.year_mismatch = False
+    film.match_confidence = "none"
+    film.last_checked = datetime.now(UTC)
+    session.flush()
+    save_streaming_offers(session, film.id, [])
     return film
+
+
+def _is_the_film(film: Film, tmdb_movie: TMDBMovieInfo) -> bool:
+    """Whether a row's own title and year agree that it is this TMDB film."""
+    if film.match_confidence == MANUAL_MATCH and film.tmdb_id == tmdb_movie.tmdb_id:
+        return True
+    titles = [tmdb_movie.title, tmdb_movie.original_title or ""]
+    level = confidence(film.letterboxd_title, film.letterboxd_year, titles, tmdb_movie.year)
+    return level in GOOD_MATCHES
 
 
 def update_film_from_enrichment(session: Session, film: Film, enrichment: EnrichmentResult) -> Film:
@@ -287,9 +264,19 @@ def update_film_from_enrichment(session: Session, film: Film, enrichment: Enrich
     # they are merged rather than flagged. Flagging was the old answer, and it
     # left the losing row permanently without offers, showing in the grid as
     # "nowhere to stream" while its twin streamed fine.
+    #
+    # Merging deletes a row, so it takes two rows that are sure. One that holds
+    # the id by mistake lets go of it, and a guess does not swallow a film.
     if film.tmdb_id != tmdb_movie.tmdb_id:
         clash = session.query(Film).filter(Film.tmdb_id == tmdb_movie.tmdb_id).first()
-        if clash and clash.id != film.id:
+        if clash and clash.id != film.id and not _is_the_film(clash, tmdb_movie):
+            logger.info(f"'{clash.full_title}' was wrongly matched to {tmdb_movie.tmdb_id}")
+            _forget_match(session, clash)
+            clash.last_checked = None
+            session.flush()
+        elif clash and clash.id != film.id and enrichment.match_confidence not in SETTLED_MATCHES:
+            return _forget_match(session, film)
+        elif clash and clash.id != film.id:
             logger.info(
                 f"'{film.full_title}' (ID: {film.id}) is the same film as "
                 f"'{clash.full_title}' (ID: {clash.id}) - TMDB ID {tmdb_movie.tmdb_id}. Merging."
@@ -299,8 +286,11 @@ def update_film_from_enrichment(session: Session, film: Film, enrichment: Enrich
             merge_films(session, keep=clash, drop=film)
             film = clash
 
+    # Checked after the merge, which can hand us a row somebody corrected.
+    chosen = film.match_confidence == MANUAL_MATCH and film.tmdb_id == tmdb_movie.tmdb_id
+
     _apply_tmdb_fields(film, tmdb_movie)
-    film.match_confidence = enrichment.match_confidence
+    film.match_confidence = MANUAL_MATCH if chosen else enrichment.match_confidence
     film.last_checked = datetime.now(UTC)
 
     if film.letterboxd_year and tmdb_movie.year:
@@ -308,10 +298,9 @@ def update_film_from_enrichment(session: Session, film: Film, enrichment: Enrich
 
     session.flush()
 
-    if enrichment.streaming_offers:
-        save_streaming_offers(
-            session, film.id, [_offer_to_row(o) for o in enrichment.streaming_offers]
-        )
+    # Even when there are none: a film that left every service has to lose its
+    # old offers, or it goes on showing as available.
+    save_streaming_offers(session, film.id, [_offer_to_row(o) for o in enrichment.streaming_offers])
 
     logger.info(f"Updated streaming offers for '{film.full_title}'")
     return film
@@ -331,12 +320,18 @@ def rematch_film(session: Session, enricher: TMDBEnricher, film: Film, tmdb_id: 
     reuses `update_film_from_enrichment` so a manually-corrected match is
     written down through the exact same path as a normal refresh - no second
     place for a future field to be persisted on one path and not the other.
+
+    The film is marked as matched by hand, which is what makes later refreshes
+    come back here with the same id instead of searching.
     """
     enrichment = enricher.enrich_by_id(tmdb_id)
     if not enrichment.success or not enrichment.tmdb_movie:
         raise TMDBNotFoundError(title=f"TMDB id {tmdb_id}")
 
-    return update_film_from_enrichment(session, film, enrichment)
+    film = update_film_from_enrichment(session, film, enrichment)
+    film.match_confidence = MANUAL_MATCH
+    session.flush()
+    return film
 
 
 def rematch_film_by_id(
@@ -356,48 +351,27 @@ def rematch_film_by_id(
     return rematch_film(session, enricher, film, tmdb_id)
 
 
-def enrich_and_save_film(
-    session: Session,
-    enricher: TMDBEnricher,
-    title: str,
-    year: Optional[int] = None,
-    force_refresh: bool = False,
-) -> tuple[Film, EnrichmentResult]:
+def refresh_film(session: Session, enricher: TMDBEnricher, film: Film) -> Film:
     """
-    Fetch one film from TMDB and persist the result.
+    Fetch one film from TMDB and write the result down.
 
-    Returns (film, enrichment) even when TMDB found nothing: the row is still
-    recorded with confidence "none" so the next run does not retry it blind.
+    A settled match is looked up by id. Searching again could only replace it
+    with something worse, which is how a correct film once turned into another
+    overnight. Without a year the title alone decided, so that is not settled.
     """
-    logger.info(f"Processing film: '{title}' ({year or 'no year'})")
+    settled = film.match_confidence == MANUAL_MATCH or (
+        film.match_confidence in GOOD_MATCHES and film.letterboxd_year is not None
+    )
+    if film.tmdb_id and settled:
+        result = enricher.enrich_by_id(film.tmdb_id)
+        if result.success:
+            kept = result.model_copy(update={"match_confidence": film.match_confidence})
+            return update_film_from_enrichment(session, film, kept)
+        if film.match_confidence == MANUAL_MATCH:
+            raise TMDBNotFoundError(title=film.full_title)
+        # TMDB dropped the entry, usually as a duplicate. Look for the other.
 
-    enrichment = enricher.enrich(title, year, fuzzy_year=True)
-
-    if not enrichment.success or not enrichment.tmdb_movie:
-        logger.warning(f"TMDB enrichment failed for '{title}'")
-        film, _ = get_or_create_film(session, title, year)
-        film.match_confidence = "none"
-        session.flush()
-        return film, enrichment
-
-    # Title and year first: these films came from a Letterboxd sync, and
-    # matching on TMDB ID alone would create a second row for one of them.
-    by_title = session.query(Film).filter(Film.letterboxd_title == title)
-    if year is not None:
-        by_title = by_title.filter(Film.letterboxd_year == year)
-
-    film = by_title.first()
-    if not film:
-        film = session.query(Film).filter(Film.tmdb_id == enrichment.tmdb_movie.tmdb_id).first()
-
-    if not film:
-        film = create_film_from_enrichment(session, title, year, enrichment)
-        logger.info(f"Created new film: {film.full_title} (ID: {film.id})")
-        return film, enrichment
-
-    if force_refresh or needs_refresh(film):
-        update_film_from_enrichment(session, film, enrichment)
-    else:
-        logger.info(f"Using cached streaming data for {film.full_title}")
-
-    return film, enrichment
+    result = enricher.enrich(film.letterboxd_title, film.letterboxd_year)
+    if not result.success or not result.tmdb_movie:
+        return _forget_match(session, film)
+    return update_film_from_enrichment(session, film, result)

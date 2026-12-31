@@ -59,22 +59,22 @@ jobs:
     # htmlcov/, and a stray script there should not decide whether CI is green.
     - name: Run ruff linter
       run: |
-        ruff check src tests migrations
+        ruff check src tests
 
     - name: Run ruff formatter check
       run: |
-        ruff format --check src tests migrations
+        ruff format --check src tests
 
     - name: Run isort check
       run: |
-        isort --check-only --diff src tests migrations
+        isort --check-only --diff src tests
 
     # Same flags and paths as the pre-commit hooks, so a push cannot fail on
     # something a commit let through.
     - name: Run mypy
       run: |
-        mypy --ignore-missing-imports --check-untyped-defs src migrations
+        mypy --ignore-missing-imports --check-untyped-defs src
 
     - name: Run bandit
       run: |
-        bandit -c pyproject.toml -r src migrations
+        bandit -c pyproject.toml -r src

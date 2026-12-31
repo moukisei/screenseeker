@@ -16,6 +16,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from .. import settings
+from ..database import init_db
 from ..logger import get_logger
 from . import auth
 from .discover_routes import router as discover_router
@@ -62,6 +63,11 @@ def create_app(session_factory: Optional[SessionFactory] = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # systemd starts uvicorn directly, without going through `serve`. A
+        # caller with its own sessions has its own database to look after.
+        if session_factory is None:
+            init_db()
+
         # A job row still marked running belongs to a process that no longer
         # exists - the runner is in-process, so nothing survives a restart.
         # Left alone these rows hold the single-flight guard shut forever.

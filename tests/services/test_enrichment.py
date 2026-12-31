@@ -6,16 +6,17 @@ a film and persisting the result was a second service layer under services/,
 and the database package now holds only models, engine and session.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
+
+import pytest
 
 from screenseeker.database.models import Film, StreamingOffer, WatchlistEntry
 from screenseeker.enrichers.enrichment_models import EnrichmentResult
 from screenseeker.enrichers.enrichment_models import StreamingOffer as StreamingOfferPydantic
 from screenseeker.enrichers.enrichment_models import TMDBMovieInfo
 from screenseeker.services.enrichment import (
-    create_film_from_enrichment,
-    enrich_and_save_film,
-    needs_refresh,
+    enrich_films,
+    rematch_film,
     save_streaming_offers,
     select_stale,
     stale_films,
@@ -27,6 +28,7 @@ from screenseeker.services.library import (
     retire_missing_entries,
 )
 from screenseeker.services.members import create_member
+from screenseeker.services.models import FilmSummary
 
 
 def create_test_tmdb_movie(tmdb_id=123, title="Test Movie", year=2020, runtime=100):
@@ -49,86 +51,6 @@ def create_test_tmdb_movie(tmdb_id=123, title="Test Movie", year=2020, runtime=1
 
 def offers_for(session, film_id):
     return session.query(StreamingOffer).filter(StreamingOffer.film_id == film_id).all()
-
-
-class TestNeedsRefresh:
-    """Tests for needs_refresh function."""
-
-    def test_needs_refresh_when_never_checked(self, test_session):
-        """Test that film needs refresh when never checked."""
-        film, _ = get_or_create_film(test_session, "Test Film", 2020)
-        film.last_checked = None
-        test_session.commit()
-
-        assert needs_refresh(film) is True
-
-    def test_needs_refresh_when_stale(self, test_session):
-        """Test that film needs refresh when data is old."""
-        film, _ = get_or_create_film(test_session, "Test Film", 2020)
-        film.last_checked = datetime.now(UTC) - timedelta(days=10)
-        test_session.commit()
-
-        assert needs_refresh(film, days=7) is True
-
-    def test_no_refresh_when_fresh(self, test_session):
-        """Test that film doesn't need refresh when data is fresh."""
-        film, _ = get_or_create_film(test_session, "Test Film", 2020)
-        film.last_checked = datetime.now(UTC)
-        test_session.commit()
-
-        assert needs_refresh(film, days=7) is False
-
-
-class TestCreateFilmFromEnrichment:
-    """Tests for create_film_from_enrichment function."""
-
-    def test_creates_film_with_tmdb_data(self, test_session):
-        """Test creating a new film from enrichment data."""
-        tmdb_movie = create_test_tmdb_movie()
-        offers = [
-            StreamingOfferPydantic(
-                country_code="US",
-                country_name="United States",
-                provider_id=8,
-                provider_name="Netflix",
-                offer_type="flatrate",
-            )
-        ]
-
-        enrichment = EnrichmentResult(
-            query_title="Test Movie",
-            success=True,
-            tmdb_movie=tmdb_movie,
-            streaming_offers=offers,
-            match_confidence="exact",
-            error_message=None,
-        )
-
-        film = create_film_from_enrichment(test_session, "Test Movie", 2020, enrichment)
-
-        assert film.letterboxd_title == "Test Movie"
-        assert film.letterboxd_year == 2020
-        assert film.tmdb_id == 123
-        assert film.match_confidence == "exact"
-
-    def test_creates_film_with_year_mismatch(self, test_session):
-        """Test creating film when years don't match."""
-        tmdb_movie = create_test_tmdb_movie(year=2021)
-
-        enrichment = EnrichmentResult(
-            query_title="Test Movie",
-            success=True,
-            tmdb_movie=tmdb_movie,
-            streaming_offers=[],
-            match_confidence="fuzzy",
-            error_message=None,
-        )
-
-        film = create_film_from_enrichment(test_session, "Test Movie", 2020, enrichment)
-
-        assert film.letterboxd_year == 2020
-        assert film.tmdb_year == 2021
-        assert film.year_mismatch is True
 
 
 class TestUpdateFilmFromEnrichment:
@@ -165,11 +87,11 @@ class TestUpdateFilmFromEnrichment:
         together. Flagging them and moving on used to leave the losing row
         permanently without offers.
         """
-        film1, _ = get_or_create_film(test_session, "Film 1", 2020)
+        film1, _ = get_or_create_film(test_session, "Test Movie", 2020)
         film1.tmdb_id = 999
         test_session.commit()
 
-        film2, _ = get_or_create_film(test_session, "Film 2", 2020)
+        film2, _ = get_or_create_film(test_session, "Test Film", 2020)
         test_session.commit()
         orphaned_id = film2.id
 
@@ -200,14 +122,14 @@ class TestUpdateFilmFromEnrichment:
         keeper.tmdb_id = 949
         record_entry(test_session, alice.id, keeper)
 
-        loser, _ = get_or_create_film(test_session, "Heat ", None)
+        loser, _ = get_or_create_film(test_session, "Heat: Director's Cut", 1995)
         record_entry(test_session, bob.id, loser)
         test_session.commit()
 
         enrichment = EnrichmentResult(
             query_title="Heat",
             success=True,
-            tmdb_movie=create_test_tmdb_movie(tmdb_id=949),
+            tmdb_movie=create_test_tmdb_movie(tmdb_id=949, title="Heat", year=1995),
             streaming_offers=[],
             match_confidence="exact",
             error_message=None,
@@ -222,88 +144,6 @@ class TestUpdateFilmFromEnrichment:
             .all()
         }
         assert owners == {alice.id, bob.id}
-
-
-class TestEnrichAndSaveFilm:
-    """Tests for enrich_and_save_film function."""
-
-    def test_enrich_and_save_new_film(self, test_session):
-        """Test enriching and saving a new film."""
-        from unittest.mock import MagicMock
-
-        # Create mock enricher
-        mock_enricher = MagicMock()
-        tmdb_movie = create_test_tmdb_movie(tmdb_id=123, title="The Matrix")
-        enrichment = EnrichmentResult(
-            query_title="The Matrix",
-            query_year=1999,
-            success=True,
-            tmdb_movie=tmdb_movie,
-            streaming_offers=[],
-            match_confidence="exact",
-            error_message=None,
-        )
-        mock_enricher.enrich.return_value = enrichment
-
-        film, result = enrich_and_save_film(test_session, mock_enricher, "The Matrix", 1999)
-
-        assert film is not None
-        assert film.tmdb_id == 123
-        assert result.success is True
-        mock_enricher.enrich.assert_called_once_with("The Matrix", 1999, fuzzy_year=True)
-
-    def test_enrich_and_save_existing_film_no_refresh(self, test_session):
-        """Test enriching existing film without refresh."""
-        from unittest.mock import MagicMock
-
-        # Create existing film
-        existing_film, _ = get_or_create_film(test_session, "The Matrix", 1999)
-        existing_film.tmdb_id = 123
-        existing_film.last_checked = datetime.now(UTC)
-        test_session.commit()
-
-        # Create mock enricher
-        mock_enricher = MagicMock()
-        tmdb_movie = create_test_tmdb_movie(tmdb_id=123, title="The Matrix")
-        enrichment = EnrichmentResult(
-            query_title="The Matrix",
-            query_year=1999,
-            success=True,
-            tmdb_movie=tmdb_movie,
-            streaming_offers=[],
-            match_confidence="exact",
-            error_message=None,
-        )
-        mock_enricher.enrich.return_value = enrichment
-
-        film, result = enrich_and_save_film(
-            test_session, mock_enricher, "The Matrix", 1999, force_refresh=False
-        )
-
-        assert film.id == existing_film.id
-
-    def test_enrich_and_save_failed_enrichment(self, test_session):
-        """Test enriching when TMDB enrichment fails."""
-        from unittest.mock import MagicMock
-
-        # Create mock enricher that returns failed enrichment
-        mock_enricher = MagicMock()
-        enrichment = EnrichmentResult(
-            query_title="Unknown Movie",
-            query_year=None,
-            success=False,
-            tmdb_movie=None,
-            streaming_offers=[],
-            match_confidence="none",
-            error_message="Not found",
-        )
-        mock_enricher.enrich.return_value = enrichment
-
-        film, result = enrich_and_save_film(test_session, mock_enricher, "Unknown Movie", None)
-
-        assert film is not None
-        assert film.match_confidence == "none"
-        assert result.success is False
 
 
 class TestSaveStreamingOffers:
@@ -365,3 +205,223 @@ class TestStaleSelection:
 
         assert [f.title for f in selection] == ["Kept"]
         assert total == 1
+
+
+class FakeTMDB:
+    """
+    Search lands on `search_id` with `level`; a lookup by id returns that id.
+
+    `titles` names the TMDB films; the rest are called Heat, 1995.
+    """
+
+    def __init__(self, search_id=1, level="exact", titles=None):
+        self.search_id = search_id
+        self.level = level
+        self.titles = titles or {}
+        self.offers = [
+            StreamingOfferPydantic(
+                country_code="FR",
+                country_name="France",
+                provider_id=8,
+                provider_name="Netflix",
+                offer_type="flatrate",
+            )
+        ]
+        self.down = False
+        self.gone = set()
+        self.searches = 0
+
+    def _result(self, tmdb_id, level):
+        title, year = self.titles.get(tmdb_id, ("Heat", 1995))
+        return EnrichmentResult(
+            query_title=title,
+            tmdb_movie=create_test_tmdb_movie(tmdb_id=tmdb_id, title=title, year=year),
+            match_confidence=level,
+            streaming_offers=self.offers,
+        )
+
+    def enrich(self, title, year=None):
+        self.searches += 1
+        if self.down:
+            raise RuntimeError("TMDB is down")
+        if self.search_id is None:
+            return EnrichmentResult(query_title=title, match_confidence="none", success=False)
+        return self._result(self.search_id, self.level)
+
+    def enrich_by_id(self, tmdb_id):
+        if self.down:
+            raise RuntimeError("TMDB is down")
+        if tmdb_id in self.gone:
+            return EnrichmentResult(query_title="", match_confidence="none", success=False)
+        return self._result(tmdb_id, "exact")
+
+
+def refresh(session, tmdb, *films):
+    summaries = [FilmSummary.from_film(f, offer_count=0, members=[]) for f in films]
+    return enrich_films(session, tmdb, summaries)
+
+
+class TestManualMatch:
+    """Somebody picked the right film by hand. Nothing automatic may undo it."""
+
+    def test_a_correction_survives_a_refresh(self, test_session):
+        tmdb = FakeTMDB(search_id=1)
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        refresh(test_session, tmdb, film)
+        assert film.tmdb_id == 1
+
+        rematch_film(test_session, tmdb, film, 2)
+        refresh(test_session, tmdb, film)
+        refresh(test_session, tmdb, film)
+
+        assert film.tmdb_id == 2
+        assert film.match_confidence == "manual"
+
+    def test_a_correction_still_gets_fresh_availability(self, test_session):
+        tmdb = FakeTMDB()
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        rematch_film(test_session, tmdb, film, 2)
+        film.last_checked = None
+
+        tmdb.offers = []
+        refresh(test_session, tmdb, film)
+
+        assert offers_for(test_session, film.id) == []
+        assert film.last_checked is not None
+
+    def test_a_correction_survives_a_duplicate_merging_into_it(self, test_session):
+        tmdb = FakeTMDB(search_id=2)
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        rematch_film(test_session, tmdb, film, 2)
+        twin, _ = get_or_create_film(test_session, "Heat!", 1995)
+
+        refresh(test_session, tmdb, twin)
+        tmdb.search_id = 1
+        refresh(test_session, tmdb, film)
+
+        assert film.tmdb_id == 2
+
+
+class TestRefreshIsHonest:
+    def test_offers_that_are_gone_are_removed(self, test_session):
+        tmdb = FakeTMDB()
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        refresh(test_session, tmdb, film)
+        assert len(offers_for(test_session, film.id)) == 1
+
+        tmdb.offers = []
+        refresh(test_session, tmdb, film)
+
+        assert offers_for(test_session, film.id) == []
+
+    def test_a_failed_fetch_is_counted_and_leaves_the_film_as_it_was(self, test_session):
+        tmdb = FakeTMDB()
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        refresh(test_session, tmdb, film)
+        checked = film.last_checked
+
+        tmdb.down = True
+        report = refresh(test_session, tmdb, film)
+
+        assert (report.succeeded, report.failed) == (0, 1)
+        assert film.last_checked == checked
+        assert film.match_confidence == "exact"
+        assert len(offers_for(test_session, film.id)) == 1
+
+
+class TestKeepingAMatch:
+    """Kes was right for months, then one refresh made it another film."""
+
+    def test_a_good_match_is_not_searched_again(self, test_session):
+        tmdb = FakeTMDB(search_id=1, level="high")
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        refresh(test_session, tmdb, film)
+
+        tmdb.search_id = 2
+        refresh(test_session, tmdb, film)
+
+        assert (film.tmdb_id, film.match_confidence, tmdb.searches) == (1, "high", 1)
+
+    @pytest.mark.parametrize("level", ["medium", "none", None])
+    def test_a_match_nobody_is_sure_of_is_searched_again(self, test_session, level):
+        tmdb = FakeTMDB(search_id=2)
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        film.tmdb_id, film.match_confidence = 1, level
+
+        refresh(test_session, tmdb, film)
+
+        assert (film.tmdb_id, film.match_confidence) == (2, "exact")
+
+    def test_a_match_made_without_a_year_is_not_final(self, test_session):
+        """The title alone cannot tell two films called Heat apart."""
+        tmdb = FakeTMDB(search_id=1)
+        film, _ = get_or_create_film(test_session, "Heat", None)
+        refresh(test_session, tmdb, film)
+
+        tmdb.search_id = 2
+        refresh(test_session, tmdb, film)
+
+        assert film.tmdb_id == 2
+
+    def test_an_entry_tmdb_dropped_is_searched_again(self, test_session):
+        tmdb = FakeTMDB(search_id=1)
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        refresh(test_session, tmdb, film)
+
+        tmdb.gone, tmdb.search_id = {1}, 2
+        refresh(test_session, tmdb, film)
+
+        assert film.tmdb_id == 2
+
+    def test_a_dropped_entry_somebody_chose_is_a_failure(self, test_session):
+        tmdb = FakeTMDB(search_id=1)
+        film, _ = get_or_create_film(test_session, "Heat", 1995)
+        rematch_film(test_session, tmdb, film, 2)
+
+        tmdb.gone = {2}
+        report = refresh(test_session, tmdb, film)
+
+        assert report.failed == 1
+        assert film.tmdb_id == 2
+
+    def test_no_match_forgets_the_wrong_one(self, test_session):
+        """Otherwise the wrong poster and offers stay under the right title."""
+        tmdb = FakeTMDB(search_id=1, level="medium")
+        film, _ = get_or_create_film(test_session, "Dekalog", 1989)
+        refresh(test_session, tmdb, film)
+        assert film.poster_path
+
+        tmdb.search_id = None
+        refresh(test_session, tmdb, film)
+
+        assert (film.tmdb_id, film.poster_path, film.match_confidence) == (None, None, "none")
+        assert offers_for(test_session, film.id) == []
+        assert film.last_checked is not None
+
+
+class TestMergingTakesTwoSureRows:
+    """A merge deletes a row, and with it a film somebody listed."""
+
+    def test_a_row_wrongly_holding_the_id_lets_go_of_it(self, test_session):
+        tmdb = FakeTMDB(search_id=1)
+        wrong, _ = get_or_create_film(test_session, "Sing Sing", 2023)
+        wrong.tmdb_id, wrong.match_confidence = 1, None
+        right, _ = get_or_create_film(test_session, "Heat", 1995)
+
+        refresh(test_session, tmdb, right)
+
+        assert right.tmdb_id == 1
+        assert test_session.get(Film, wrong.id).tmdb_id is None
+        assert wrong.last_checked is None
+
+    def test_a_guess_does_not_swallow_a_film(self, test_session):
+        tmdb = FakeTMDB(search_id=1)
+        heat, _ = get_or_create_film(test_session, "Heat", 1995)
+        refresh(test_session, tmdb, heat)
+        other, _ = get_or_create_film(test_session, "Heat Wave", 1995)
+
+        tmdb.level = "medium"
+        refresh(test_session, tmdb, other)
+
+        assert test_session.query(Film).count() == 2
+        assert (heat.tmdb_id, other.tmdb_id, other.match_confidence) == (1, None, "none")

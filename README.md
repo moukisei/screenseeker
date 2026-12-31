@@ -57,7 +57,10 @@ Start it with `screenseeker serve` and open `http://127.0.0.1:8000`. The pages:
   or remove a member) and edit your base country, subscriptions and VPN settings
   in the browser instead of the CLI wizard.
 - **Film detail** (`/film/{id}`) — every way to watch one film, including VPN
-  suggestions ranked by your country priority.
+  suggestions ranked by your country priority. If TMDB matched the wrong film,
+  "Fix the match" lets you pick the right one; refreshes keep your choice.
+  Matches the app is unsure of are marked "Check match" and stay off Tonight
+  until you confirm them; the Library links to the list.
 
 `sync` and `refresh` can also be launched from the web UI (the buttons at the
 top of the Library). They run as background jobs; a running job survives page
@@ -149,7 +152,9 @@ That has a few consequences worth knowing:
   back with its original date if you add it again.
 - **A scrape that returns nothing changes nothing.** A rate limit or a login
   wall reads as "your watchlist is empty", so entries stand until a scrape that
-  actually read something disagrees with them.
+  actually read something disagrees with them. The same goes for a scrape cut
+  short: a page Letterboxd refuses, or fewer films than it says the list holds,
+  fails that member's sync and leaves their list as it was.
 - **There is no "watched" button.** Logging a film on Letterboxd takes it off
   your watchlist there, so the next sync retires the entry and the film leaves
   the app on its own. A flag here would be a second source of truth for the
@@ -255,7 +260,8 @@ with a free DuckDNS domain, see
   background job runner and its single-flight guard live in-process, so the app
   is not safe to run multi-worker or autoscaled.
 - **SQLite** for storage, one file. Schema changes ship as **Alembic**
-  migrations (`alembic upgrade head`).
+  migrations and are applied automatically when the app or CLI starts. An
+  existing database is first copied beside itself as `*.before-<revision>.backup`.
 - **TMDB** for availability, ratings and runtime, fetched once per film per
   refresh (a details call with providers appended) and cached.
 - **Letterboxd** watchlist import via HTML scraping, one member at a time.
@@ -267,12 +273,12 @@ src/screenseeker/
 ├── cli.py              # The CLI commands
 ├── settings.py         # Environment-resolved runtime settings
 ├── user_config.py      # config.toml read/write
-├── database/           # SQLAlchemy models + session
+├── database/           # SQLAlchemy models, session, automatic upgrades
 ├── enrichers/          # TMDB client + watch strategy
 ├── scrapers/           # Letterboxd import
+├── migrations/         # Alembic migrations
 ├── services/           # Library, enrichment, watch, jobs, profile
 └── web/                # FastAPI app, routes, templates, static, auth
-migrations/             # Alembic migrations
 deploy/                 # Production deployment kit
 tests/                  # Test suite, mirrors src/
 ```
@@ -293,7 +299,7 @@ New database columns need a migration:
 
 ```bash
 alembic revision -m "describe the change"   # then edit the generated file
-alembic upgrade head
+alembic upgrade head                        # or just start the app
 ```
 
 Pre-commit runs ruff (lint + format), isort, mypy and bandit on every commit.

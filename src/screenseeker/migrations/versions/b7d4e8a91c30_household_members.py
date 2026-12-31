@@ -20,6 +20,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
+from screenseeker.migrations.existing import has_table
+
 # revision identifiers, used by Alembic.
 revision: str = "b7d4e8a91c30"
 down_revision: Union[str, Sequence[str], None] = "a3f7c1d9e2b4"
@@ -51,37 +53,39 @@ def _configured_username() -> str:
 
 def upgrade() -> None:
     """Upgrade schema."""
-    op.create_table(
-        "members",
-        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
-        sa.Column("letterboxd_username", sa.String(), nullable=False),
-        sa.Column("display_name", sa.String(), nullable=False),
-        sa.Column("color", sa.String(), nullable=True),
-        sa.Column("active", sa.Boolean(), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.Column("last_synced_at", sa.DateTime(), nullable=True),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        "ix_members_letterboxd_username", "members", ["letterboxd_username"], unique=True
-    )
+    if not has_table("members"):
+        op.create_table(
+            "members",
+            sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+            sa.Column("letterboxd_username", sa.String(), nullable=False),
+            sa.Column("display_name", sa.String(), nullable=False),
+            sa.Column("color", sa.String(), nullable=True),
+            sa.Column("active", sa.Boolean(), nullable=False),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+            sa.Column("last_synced_at", sa.DateTime(), nullable=True),
+            sa.PrimaryKeyConstraint("id"),
+        )
+        op.create_index(
+            "ix_members_letterboxd_username", "members", ["letterboxd_username"], unique=True
+        )
 
-    op.create_table(
-        "watchlist_entries",
-        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
-        sa.Column("member_id", sa.Integer(), nullable=False),
-        sa.Column("film_id", sa.Integer(), nullable=False),
-        sa.Column("date_added", sa.DateTime(), nullable=False),
-        sa.Column("removed_at", sa.DateTime(), nullable=True),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.ForeignKeyConstraint(["member_id"], ["members.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["film_id"], ["films.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("member_id", "film_id", name="uq_entry_member_film"),
-    )
-    op.create_index("ix_watchlist_entries_member_id", "watchlist_entries", ["member_id"])
-    op.create_index("ix_watchlist_entries_film_id", "watchlist_entries", ["film_id"])
-    op.create_index("idx_entries_film_live", "watchlist_entries", ["film_id", "removed_at"])
+    if not has_table("watchlist_entries"):
+        op.create_table(
+            "watchlist_entries",
+            sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+            sa.Column("member_id", sa.Integer(), nullable=False),
+            sa.Column("film_id", sa.Integer(), nullable=False),
+            sa.Column("date_added", sa.DateTime(), nullable=False),
+            sa.Column("removed_at", sa.DateTime(), nullable=True),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+            sa.ForeignKeyConstraint(["member_id"], ["members.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(["film_id"], ["films.id"], ondelete="CASCADE"),
+            sa.PrimaryKeyConstraint("id"),
+            sa.UniqueConstraint("member_id", "film_id", name="uq_entry_member_film"),
+        )
+        op.create_index("ix_watchlist_entries_member_id", "watchlist_entries", ["member_id"])
+        op.create_index("ix_watchlist_entries_film_id", "watchlist_entries", ["film_id"])
+        op.create_index("idx_entries_film_live", "watchlist_entries", ["film_id", "removed_at"])
 
     _backfill()
 
@@ -89,6 +93,10 @@ def upgrade() -> None:
 def _backfill() -> None:
     """Attach every existing film to one member, preserving its added date."""
     bind = op.get_bind()
+
+    # Somebody already set the household up, so every film has its owners.
+    if bind.execute(sa.text("SELECT COUNT(*) FROM members")).scalar():
+        return
 
     film_count = bind.execute(sa.text("SELECT COUNT(*) FROM films")).scalar() or 0
     username = _configured_username()

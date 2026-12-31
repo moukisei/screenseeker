@@ -8,6 +8,8 @@ being deleted, and a scrape that read nothing is not allowed to erase anybody.
 
 from datetime import UTC, datetime
 
+import pytest
+
 from screenseeker.database.models import Film, WatchlistEntry
 from screenseeker.models import Film as ScrapedFilm
 from screenseeker.models import ScrapingResult
@@ -203,6 +205,30 @@ class TestReconcile:
         assert report.success is False
         assert "503" in report.error_message
         assert len(live_entries(test_session, alice.id)) == 1
+
+
+class TestRespelledTitles:
+    """Letterboxd edits titles. That is not one film leaving and another coming."""
+
+    @pytest.mark.parametrize(
+        "before, after",
+        [("Fiume o Morte!", "Fiume o morte!"), ("Seance", "Séance"), ("Spider-Man", "Spider Man")],
+    )
+    def test_a_new_spelling_is_the_same_film(self, test_session, before, after):
+        alice = members.create_member(test_session, "alice")
+        ingest_watchlist(test_session, FakeScraper([(before, 2025)]), member_id=alice.id)
+
+        report = ingest_watchlist(test_session, FakeScraper([(after, 2025)]), member_id=alice.id)
+
+        assert (report.new_films, report.added, report.removed) == (0, 0, 0)
+        assert test_session.query(Film).one().letterboxd_title == after
+
+    def test_another_year_is_another_film(self, test_session):
+        alice = members.create_member(test_session, "alice")
+        ingest_watchlist(
+            test_session, FakeScraper([("Suspiria", 1977), ("SUSPIRIA", 2018)]), member_id=alice.id
+        )
+        assert test_session.query(Film).count() == 2
 
 
 class TestSyncStamp:

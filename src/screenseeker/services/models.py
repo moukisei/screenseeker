@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .. import settings
 from ..database.models import DiscoverOffer, Film, Member
 from ..database.models import StreamingOffer as OfferRow
+from ..enrichers.matching import DOUBTFUL_MATCHES
 
 # Chip colours, handed out in order as members are added. Chosen to stay
 # distinguishable against both the light and dark card background; after six
@@ -234,6 +235,11 @@ class FilmSummary(BaseModel):
         return poster_url(self.poster_path)
 
     @property
+    def is_doubtful(self) -> bool:
+        """True when the TMDB match needs a person to confirm it."""
+        return self.match_confidence in DOUBTFUL_MATCHES
+
+    @property
     def is_stale(self) -> bool:
         """True when the streaming data has aged past the cache TTL."""
         return self.cache_age_days is None or self.cache_age_days > settings.CACHE_TTL_DAYS
@@ -291,6 +297,7 @@ class FilmDetail(FilmSummary):
     """A single film with its streaming offers, for the detail page."""
 
     overview: Optional[str] = None
+    tmdb_title: Optional[str] = None
     tmdb_release_date: Optional[str] = None
     date_added: Optional[datetime] = None
     notes: Optional[str] = None
@@ -349,6 +356,7 @@ class FilmDetail(FilmSummary):
         return cls(
             **summary.model_dump(),
             overview=film.overview,
+            tmdb_title=film.tmdb_title,
             tmdb_release_date=film.tmdb_release_date,
             date_added=film.date_added,
             notes=film.notes,

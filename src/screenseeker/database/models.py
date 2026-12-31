@@ -61,7 +61,7 @@ class Film(Base):
     # Match metadata
     match_confidence: Mapped[Optional[str]] = Column(
         String, nullable=True
-    )  # exact/high/medium/low/none
+    )  # manual/exact/high/medium/low/none
     year_mismatch: Mapped[bool] = Column(Boolean, default=False)  # Flag for year discrepancies
 
     # Watchlist metadata

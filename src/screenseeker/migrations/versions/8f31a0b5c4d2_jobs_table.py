@@ -14,6 +14,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
+from screenseeker.migrations.existing import has_table
+
 # revision identifiers, used by Alembic.
 revision: str = "8f31a0b5c4d2"
 down_revision: Union[str, Sequence[str], None] = "1c2a24ce75f0"
@@ -23,6 +25,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+    if has_table("jobs"):
+        return
+
     op.create_table(
         "jobs",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),

@@ -47,7 +47,7 @@ class FakeEnricher:
     def __exit__(self, *exc):
         return False
 
-    def enrich(self, title, year=None, fuzzy_year=True):
+    def enrich(self, title, year=None):
         self.calls.append(title)
 
         if self.fail_all or title in self.fail_titles:
@@ -167,8 +167,8 @@ class TestFailuresSurface:
         enrich_films collects per-film errors and returns normally, so without
         the job carrying them a run where films failed reports plain success.
         """
-        for i, title in enumerate(("Good", "Bad", "Also Good")):
-            make_film(db, title=title, tmdb_id=700 + i, checked_days_ago=None)
+        for title in ("Good", "Bad", "Also Good"):
+            make_film(db, title=title, tmdb_id=None, checked_days_ago=None)
 
         enricher = FakeEnricher(fail_titles=["Bad"])
         monkeypatch.setattr("screenseeker.user_config.load_config", lambda: FAKE_CFG)
@@ -182,7 +182,7 @@ class TestFailuresSurface:
         assert "429 from TMDB" in body
 
     def test_a_run_where_everything_failed_is_a_failure(self, client, db, monkeypatch):
-        make_film(db, title="Doomed", checked_days_ago=None)
+        make_film(db, title="Doomed", tmdb_id=None, checked_days_ago=None)
 
         monkeypatch.setattr("screenseeker.user_config.load_config", lambda: FAKE_CFG)
         monkeypatch.setattr(

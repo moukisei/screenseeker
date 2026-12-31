@@ -417,6 +417,12 @@ def refresh(days, limit, dry_run, yes):
             click.echo("Cancelled")
             return
 
+        def advance(done: int, total_: int, title: str) -> None:
+            # Called before each film, so this saves the one before it. Also
+            # releases SQLite's write lock, which the web app needs too.
+            session.commit()
+            bar.update(1)
+
         click.echo()
         try:
             with _build_or_exit(build_enricher, cfg) as enricher:
@@ -425,8 +431,7 @@ def refresh(days, limit, dry_run, yes):
                         session,
                         enricher,
                         films,
-                        force_refresh=True,
-                        on_progress=lambda done, total_, title: bar.update(1),
+                        on_progress=advance,
                     )
         except KeyboardInterrupt:
             click.echo("\n\nCancelled - films already refreshed are saved")

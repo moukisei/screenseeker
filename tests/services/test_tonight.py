@@ -148,6 +148,18 @@ class TestTonight:
 
         assert picked_titles(test_session) == ["Great", "Mediocre", "Unrated"]
 
+    def test_a_doubtful_match_is_not_offered(self, test_session):
+        """Sing Sing was offered on the strength of a film about Cyndi Lauper."""
+        film = make_film(
+            test_session, "Sing Sing", tmdb_id=1, offers=[("FR", "Netflix", "flatrate")]
+        )
+        for level, shown in [("medium", False), ("manual", True), (None, True)]:
+            film.match_confidence = level
+            test_session.commit()
+
+            assert bool(watch.tonight(test_session, profile=PROFILE)) is shown
+            assert bool(watch.tonight_marks(test_session, [film.id], profile=PROFILE)) is shown
+
     def test_empty_when_no_subscriptions(self, test_session):
         make_film(test_session, "Ready", tmdb_id=1, offers=[("FR", "Netflix", "flatrate")])
         test_session.commit()

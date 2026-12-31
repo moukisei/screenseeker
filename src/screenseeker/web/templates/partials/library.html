@@ -74,7 +74,7 @@
       already set one, so a link that filtered by country does not look like
       it silently stopped filtering.
     #}
-    <details class="filters__more" {% if filters.country or filters.offer_type %}open{% endif %}>
+    <details class="filters__more" {% if filters.country or filters.offer_type or filters.match %}open{% endif %}>
       <summary>More filters</summary>
       <div class="filters__more-fields">
         <label>
@@ -94,6 +94,14 @@
             {% for kind in facets.offer_types %}
               <option value="{{ kind }}" {% if kind == filters.offer_type %}selected{% endif %}>{{ kind }}</option>
             {% endfor %}
+          </select>
+        </label>
+
+        <label>
+          TMDB match
+          <select name="match">
+            <option value="">Any</option>
+            <option value="doubtful" {% if filters.match %}selected{% endif %}>To check</option>
           </select>
         </label>
       </div>

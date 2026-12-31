@@ -14,6 +14,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
+from screenseeker.migrations.existing import has_column
+
 # revision identifiers, used by Alembic.
 revision: str = "a3f7c1d9e2b4"
 down_revision: Union[str, Sequence[str], None] = "8f31a0b5c4d2"
@@ -23,7 +25,8 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
-    op.add_column("films", sa.Column("runtime", sa.Integer(), nullable=True))
+    if not has_column("films", "runtime"):
+        op.add_column("films", sa.Column("runtime", sa.Integer(), nullable=True))
 
 
 def downgrade() -> None:
