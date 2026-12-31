@@ -401,14 +401,13 @@ button:hover { border-color: var(--muted); }
 .badge--yes { background: var(--accent); color: var(--text); }
 .badge--stale { background: var(--warn); }
 
-/* One row, so a card with a mark is no taller than one without. Only a pair
-   too long for the card wraps, such as a VPN option without subtitles: both
-   halves matter there, so neither may be cut. */
-.card__badges { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
-.card__badges .badge { align-self: center; white-space: nowrap; }
-/* flex: 0 1 auto + min-width:0 is what lets the ellipsis actually engage. */
-.card__badges .badge--best { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.card__badges .badge:not(.badge--best) { flex: 0 0 auto; }
+/* The subtitle label always sits under the service. Side by side, it moved
+   from card to card with the length of the service's name. */
+.card__badges { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; min-width: 0; }
+.card__badges .badge { align-self: flex-start; max-width: 100%; white-space: nowrap; }
+/* A name too long for the card gives way; the VPN country after it does not. */
+.badge__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.badge__vpn { flex: 0 0 auto; }
 
 /* Neutral, not provider-coloured: the logo (or the initial-letter fallback
    right below) is what carries the brand now, so a coloured pill behind it

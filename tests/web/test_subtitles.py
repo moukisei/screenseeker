@@ -49,7 +49,9 @@ def test_the_film_page_labels_the_option(client, films, db):
 def test_a_vpn_option_names_the_country(client, db, profile):
     profile["subtitle_language"] = "eng"
     make_film(db, offers=[("GB", "Netflix", "flatrate")])
-    assert "Netflix GB · VPN" in client.get("/").text
+    html = client.get("/").text
+    assert '<span class="badge__name">Netflix</span>' in html
+    assert '<span class="badge__vpn">GB · VPN</span>' in html
 
 
 @pytest.mark.parametrize("path", ["/", "/tonight", "/film/3"])
@@ -74,7 +76,8 @@ def test_the_profile_saves_the_language(client, config, sent, stored):
     assert user_config.load_config()["profile"]["subtitle_language"] == stored
 
 
-def test_the_profile_shows_the_saved_language_and_a_missing_key(client, config):
+def test_the_profile_shows_the_saved_language_and_a_missing_key(client, config, monkeypatch):
+    monkeypatch.setattr(settings, "SUBTITLE_API_KEY", "")
     client.post("/profile", data={"base_country": "FR", "subtitle_language": "fra"})
     html = client.get("/profile").text
     assert '<option value="fra" selected>French</option>' in html
@@ -82,6 +85,7 @@ def test_the_profile_shows_the_saved_language_and_a_missing_key(client, config):
 
 
 def test_labels_need_a_key(monkeypatch):
+    monkeypatch.setattr(settings, "SUBTITLE_API_KEY", "")
     cfg = {"profile": {"subtitle_language": "fra"}}
     assert user_config.get_subscription_profile(cfg)["subtitle_language"] == ""
     monkeypatch.setattr(settings, "SUBTITLE_API_KEY", "abc")

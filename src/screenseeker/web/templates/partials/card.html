@@ -56,8 +56,8 @@
     </div>
 
     {#
-      One row for both pills, so a card with a ▶ mark is no taller than one
-      without: the flex row holds its height whether or not the mark is there.
+      Where to watch, then whether that has the subtitles, one under the other
+      on every card.
 
       `mark` is the best way to watch this film on a subscription, when it has
       one: without a VPN on Tonight, possibly with one in the Library. It links
@@ -76,31 +76,31 @@
       black) - the initial-letter fallback below only has to cover the films
       TMDB has no logo image for. Both read --fill off the card itself.
     #}
-    {% macro mark_logo(mark) %}
+    {% macro mark_content(mark) %}
       {% if mark.logo %}
         <img class="badge__logo" src="{{ mark.logo }}" alt="" width="16" height="16" loading="lazy">
       {% else %}
         <span class="badge__logo--blank">{{ mark.provider[:1]|upper }}</span>
       {% endif %}
+      <span class="badge__name">{{ mark.provider }}</span>
+      {% if mark.vpn_country %}<span class="badge__vpn">{{ mark.vpn_country }} · VPN</span>{% endif %}
     {% endmacro %}
 
     <div class="card__badges">
       {% if mark %}
         {% if mark.vpn_country %}
-          {% set mark_name = mark.provider ~ ' ' ~ mark.vpn_country ~ ' · VPN' %}
           {% set mark_title = 'On a subscription you hold, with your VPN set to ' ~ mark.vpn_country %}
         {% else %}
-          {% set mark_name = mark.provider %}
           {% set mark_title = 'On a subscription you hold, no VPN' %}
         {% endif %}
         {% if mark.url %}
           <a class="badge badge--best" href="{{ mark.url }}" target="_blank"
              rel="noopener noreferrer" title="{{ mark_title }}">
-            {{ mark_logo(mark) }}{{ mark_name }}
+            {{ mark_content(mark) }}
           </a>
         {% else %}
           <span class="badge badge--best" title="{{ mark_title }}">
-            {{ mark_logo(mark) }}{{ mark_name }}
+            {{ mark_content(mark) }}
           </span>
         {% endif %}
         {{ subtitle_badge(mark.subtitles, subtitle_language) }}
