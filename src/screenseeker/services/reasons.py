@@ -37,6 +37,10 @@ SOURCES: dict[str, Callable[[], list[acclaim.Fact]]] = {
 REFRESH_DAYS = 7
 # Rated from here, a film vouches for its director and its actors.
 LOVED_FROM = 4.0
+# One good film says little about an actor: it takes this many, and one of this
+# many first names in the cast of the film they are a reason to watch.
+ACTOR_FILMS = 2
+MAIN_ROLES = 2
 # So many directors choosing a film says something even if we know none of them.
 MANY_DIRECTORS = 5
 MAX_REASONS = 2
@@ -125,14 +129,34 @@ class _People:
                         _Loved(name, row.rating or 0, row.title, row.tmdb_id or 0, rated_by)
                     )
 
-    def why(self, role: str, name: str, *, besides: Optional[int]) -> Optional[_Loved]:
-        """The film that makes this person someone we like, other than `besides`."""
-        films = [f for f in self._loved.get((role, person_key(name)), []) if f.tmdb_id != besides]
-        return min(films, key=lambda f: (-f.rating, f.title, f.rated_by), default=None)
+    def films(self, role: str, name: str, *, besides: Optional[int]) -> list[_Loved]:
+        """
+        The films that make this person someone we like, our favourite first.
+
+        None for an actor with too few of them. `besides` is the film the
+        reason is for, which cannot vouch for itself.
+        """
+        rated = self._loved.get((role, person_key(name)), [])
+        ranked = sorted(rated, key=lambda f: (-f.rating, f.title, f.rated_by))
+        best: dict[int, _Loved] = {}  # One line per film, whoever rated it.
+        for film in ranked:
+            if film.tmdb_id != besides:
+                best.setdefault(film.tmdb_id, film)
+        enough = role != "actor" or len(best) >= ACTOR_FILMS
+        return list(best.values()) if enough else []
 
 
 def _gave(film: _Loved) -> str:
     return f"{film.title}, which {film.rated_by} gave {film.rating:g}"
+
+
+def _gave_two(films: list[_Loved]) -> str:
+    first, second = films[:2]
+    start = f"{first.rated_by[:1].upper()}{first.rated_by[1:]} gave"
+    again = "" if first.rated_by == second.rated_by else f"{second.rated_by} gave "
+    return (
+        f"{start} {first.rating:g} to {first.title} and {again}{second.rating:g} to {second.title}"
+    )
 
 
 def _of(name: str) -> str:
@@ -167,18 +191,18 @@ def _choosers(facts: list[FilmFact], directors: list[str]) -> list[str]:
 
 def _best_known(
     names: list[str], role: str, people: _People, besides: Optional[int]
-) -> list[_Loved]:
-    """Those of these people we like, the one behind our best rated film first."""
-    known = [film for name in names if (film := people.why(role, name, besides=besides))]
-    return sorted(known, key=lambda film: -film.rating)
+) -> list[list[_Loved]]:
+    """The films of each of these people we like, our best rated film leading."""
+    known = [films for name in names if (films := people.films(role, name, besides=besides))]
+    return sorted(known, key=lambda films: -films[0].rating)
 
 
-def _also(known: list[_Loved]) -> str:
+def _also(known: list[list[_Loved]]) -> str:
     if len(known) < 2:
         return ""
     more = len(known) - 2
     others = f" and {more} other{'' if more == 1 else 's'} you like" if more else ""
-    return f". Also chosen by {known[1].name}{others}"
+    return f". Also chosen by {known[1][0].name}{others}"
 
 
 def _loved_by_someone(
@@ -187,18 +211,21 @@ def _loved_by_someone(
     voters = _choosers(facts[BALLOTS], directors)
     if known := _best_known(voters, "director", people, film.tmdb_id):
         return Reason(
-            f"One of {_of(known[0].name)} ten favourite films",
-            f"Director of {_gave(known[0])}{_also(known)}",
+            f"One of {_of(known[0][0].name)} ten favourite films",
+            f"Director of {_gave(known[0][0])}{_also(known)}",
         )
 
     guests = _choosers(facts[CLOSET], directors)
-    for role, part in (("director", "Director of"), ("actor", "An actor in")):
-        allowed = [g for g in guests if role == "director" or person_key(g) not in NOT_ACTORS]
-        if known := _best_known(allowed, role, people, film.tmdb_id):
-            return Reason(
-                f"Picked by {known[0].name} in the Criterion Closet",
-                f"{part} {_gave(known[0])}{_also(known)}",
-            )
+    if known := _best_known(guests, "director", people, film.tmdb_id):
+        detail = f"Director of {_gave(known[0][0])}"
+    elif known := _best_known(
+        [g for g in guests if person_key(g) not in NOT_ACTORS], "actor", people, film.tmdb_id
+    ):
+        detail = _gave_two(known[0])
+    if known:
+        return Reason(
+            f"Picked by {known[0][0].name} in the Criterion Closet", f"{detail}{_also(known)}"
+        )
 
     if year := _obama_year(film):
         return Reason(f"One of Barack Obama’s favourite films of {year}")
@@ -221,13 +248,16 @@ def _obama_year(film: Film) -> Optional[int]:
     return None
 
 
-def _made_by_someone(film: Film, traits: dict, people: _People) -> Optional[Reason]:
-    for role in ("director", "actor"):
-        names = [name for _, name in traits.get(role, [])]
-        if known := _best_known(names, role, people, film.tmdb_id):
-            if role == "director":
-                return Reason(f"Directed by {known[0].name}", f"Director of {_gave(known[0])}")
-            return Reason(f"With {known[0].name}", f"Also in {_gave(known[0])}")
+def _director(film: Film, directors: list[str], people: _People) -> Optional[Reason]:
+    if known := _best_known(directors, "director", people, film.tmdb_id):
+        loved = known[0][0]
+        return Reason(f"Directed by {loved.name}", f"Director of {_gave(loved)}")
+    return None
+
+
+def _actor(film: Film, actors: list[str], people: _People) -> Optional[Reason]:
+    if known := _best_known(actors[:MAIN_ROLES], "actor", people, film.tmdb_id):
+        return Reason(f"With {known[0][0].name}", _gave_two(known[0]))
     return None
 
 
@@ -271,6 +301,7 @@ def for_films(session: Session, film_ids: list[int]) -> dict[int, list[Reason]]:
     for film in films:
         made_of = traits.get(film.tmdb_id, {})
         directors = [name for _, name in made_of.get("director", [])]
+        actors = [name for _, name in made_of.get("actor", [])]
         facts: dict[str, list[FilmFact]] = defaultdict(list)
         for fact in by_id[film.tmdb_id]:
             facts[fact.source].append(fact)
@@ -281,8 +312,9 @@ def for_films(session: Session, film_ids: list[int]) -> dict[int, list[Reason]]:
 
         reasons = (
             _loved_by_someone(film, directors, facts, people),
-            _made_by_someone(film, made_of, people),
+            _director(film, directors, people),
             _prize(facts),
+            _actor(film, actors, people),
         )
         if best := [reason for reason in reasons if reason][:MAX_REASONS]:
             found[film.id] = best

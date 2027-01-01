@@ -139,12 +139,51 @@ def test_directors_do_not_recommend_their_own_film(test_session, household):
 
 def test_an_actors_closet_pick_counts_but_a_shared_name_does_not(test_session, household):
     film = listed(test_session)
-    rated(test_session, household, "Bullitt", 5, 2, actors=["Steve McQueen", "Koji Yakusho"])
+    for number in (2, 3):
+        cast = ["Steve McQueen", "Koji Yakusho"]
+        rated(test_session, household, f"Film {number}", 5, number, actors=cast)
     pick = {"title_key": "ragingbull", "year": 1980, "directors": "Martin Scorsese"}
     fact(test_session, "closet", who="Steve McQueen", **pick)
     assert texts(test_session, film) == []
     fact(test_session, "closet", who="Koji Yakusho", **pick)
     assert texts(test_session, film) == ["Picked by Koji Yakusho in the Criterion Closet"]
+
+
+def test_an_actor_needs_two_films_we_loved_and_a_main_role(test_session, household):
+    cast = ["Somebody New", "Brad Pitt", "Jeremy Renner"]
+    film = listed(test_session, directors=["Martin Scorsese"], actors=cast)
+    rated(test_session, household, "Se7en", 4.5, 2, actors=["Brad Pitt", "Jeremy Renner"])
+    assert texts(test_session, film) == []
+
+    rated(test_session, household, "Snatch", 4, 3, actors=["Brad Pitt", "Jeremy Renner"])
+    test_session.flush()
+    assert reasons.for_films(test_session, [film.id])[film.id] == [
+        reasons.Reason("With Brad Pitt", "You gave 4.5 to Se7en and 4 to Snatch")
+    ]
+
+
+def test_one_film_rated_by_two_people_is_still_one_film(test_session, household):
+    ben = member(test_session, "Ben")
+    film = listed(test_session, directors=["Martin Scorsese"], actors=["Brad Pitt"])
+    rated(test_session, household, "Se7en", 4.5, 2, actors=["Brad Pitt"])
+    test_session.add(WatchedFilm(member_id=ben.id, title="Se7en", tmdb_id=2, rating=5))
+    assert texts(test_session, film) == []
+
+    rated(test_session, household, "Snatch", 4, 3, actors=["Brad Pitt"])
+    test_session.flush()
+    (reason,) = reasons.for_films(test_session, [film.id])[film.id]
+    assert reason.detail == "Ben gave 5 to Se7en and Ana gave 4 to Snatch"
+
+
+def test_a_prize_comes_before_an_actor(test_session, household):
+    film = listed(test_session, directors=["Martin Scorsese"], actors=["Brad Pitt"])
+    for number in (2, 3):
+        rated(test_session, household, f"Film {number}", 5, number, actors=["Brad Pitt"])
+    fact(test_session, "nominated", tmdb_id=1, prize=PICTURE)
+    assert texts(test_session, film) == [
+        "Nominated for the Oscar for Best Picture",
+        "With Brad Pitt",
+    ]
 
 
 @pytest.mark.parametrize(

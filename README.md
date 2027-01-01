@@ -68,13 +68,14 @@ Each film on Tonight carries its best reason to watch it. "Pick for me" and the
 film's page show up to two, of different kinds, in this order:
 
 1. **Loved by someone you know** — among a director's ten favourites, picked in
-   the Criterion Closet, or on Barack Obama's yearly list. A director or actor
-   counts when somebody in the household gave one of their films 4 or more. A
-   film in the ten favourites of five directors or more counts too.
-2. **Made by someone you like** — the same director or actor as a film rated 4
-   or more.
+   the Criterion Closet, or on Barack Obama's yearly list. A director counts when
+   somebody in the household gave one of their films 4 or more, an actor when two
+   of their films got that. A film in the ten favourites of five directors or more
+   counts too.
+2. **Same director** as a film rated 4 or more.
 3. **Prizes** — the biggest one: Oscars, main festivals, Césars, BAFTAs, Golden
    Globes, Goyas and European Film Awards. A prize won comes before a nomination.
+4. **Same actor** as two films rated 4 or more, in one of the two main roles.
 
 A film with none of these shows no reason.
 
