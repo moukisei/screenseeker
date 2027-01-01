@@ -37,10 +37,8 @@ SOURCES: dict[str, Callable[[], list[acclaim.Fact]]] = {
 REFRESH_DAYS = 7
 # Rated from here, a film vouches for its director and its actors.
 LOVED_FROM = 4.0
-# One good film says little about an actor: it takes this many, and one of this
-# many first names in the cast of the film they are a reason to watch.
+# One good film says little about an actor: it takes this many.
 ACTOR_FILMS = 2
-MAIN_ROLES = 2
 # So many directors choosing a film says something even if we know none of them.
 MANY_DIRECTORS = 5
 MAX_REASONS = 2
@@ -256,7 +254,7 @@ def _director(film: Film, directors: list[str], people: _People) -> Optional[Rea
 
 
 def _actor(film: Film, actors: list[str], people: _People) -> Optional[Reason]:
-    if known := _best_known(actors[:MAIN_ROLES], "actor", people, film.tmdb_id):
+    if known := _best_known(actors, "actor", people, film.tmdb_id):
         return Reason(f"With {known[0][0].name}", _gave_two(known[0]))
     return None
 

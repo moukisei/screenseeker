@@ -149,13 +149,13 @@ def test_an_actors_closet_pick_counts_but_a_shared_name_does_not(test_session, h
     assert texts(test_session, film) == ["Picked by Koji Yakusho in the Criterion Closet"]
 
 
-def test_an_actor_needs_two_films_we_loved_and_a_main_role(test_session, household):
-    cast = ["Somebody New", "Brad Pitt", "Jeremy Renner"]
+def test_an_actor_needs_two_films_we_loved_whatever_the_role(test_session, household):
+    cast = ["Somebody New", "Jeremy Renner", "Brad Pitt"]
     film = listed(test_session, directors=["Martin Scorsese"], actors=cast)
     rated(test_session, household, "Se7en", 4.5, 2, actors=["Brad Pitt", "Jeremy Renner"])
     assert texts(test_session, film) == []
 
-    rated(test_session, household, "Snatch", 4, 3, actors=["Brad Pitt", "Jeremy Renner"])
+    rated(test_session, household, "Snatch", 4, 3, actors=["Brad Pitt"])
     test_session.flush()
     assert reasons.for_films(test_session, [film.id])[film.id] == [
         reasons.Reason("With Brad Pitt", "You gave 4.5 to Se7en and 4 to Snatch")

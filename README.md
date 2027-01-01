@@ -75,7 +75,7 @@ film's page show up to two, of different kinds, in this order:
 2. **Same director** as a film rated 4 or more.
 3. **Prizes** — the biggest one: Oscars, main festivals, Césars, BAFTAs, Golden
    Globes, Goyas and European Film Awards. A prize won comes before a nomination.
-4. **Same actor** as two films rated 4 or more, in one of the two main roles.
+4. **Same actor** as two films rated 4 or more, whatever the role.
 
 A film with none of these shows no reason.
 
