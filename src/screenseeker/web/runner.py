@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from .. import settings, user_config
 from ..database import session as db_session
 from ..logger import get_logger
-from ..services import discover, enrichment, history, jobs, members, sync
+from ..services import discover, enrichment, history, jobs, members, reasons, sync
 from ..services.enrichment import build_enricher, enrich_films
 from ..services.jobs import JobOut
 from ..services.sync import build_scraper, ingest_watchlist
@@ -187,11 +187,17 @@ class JobRunner:
                     job_session, job_id, done, total, label
                 ),
             )
+            # After the suggestions, which the reasons read directors and actors from.
+            list_failures = reasons.refresh(work)
 
         succeeded = report.matched + report.films + report.lists + report.checked
-        errors = ""
+        problems = list_failures
         if report.failures:
-            errors = f"{len(report.failures)} lookup(s) failed, e.g. {report.failures[0]}"
+            problems = [
+                f"{len(report.failures)} lookup(s) failed, e.g. {report.failures[0]}",
+                *list_failures,
+            ]
+        errors = "\n".join(problems)
         if report.failures and not succeeded:
             jobs.fail(job_session, job_id, error=errors, message="Every lookup failed.")
             return

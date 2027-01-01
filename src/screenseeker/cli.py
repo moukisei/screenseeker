@@ -29,7 +29,16 @@ from .database import get_session, init_db
 from .enrichers.subtitle_client import SubtitleClient
 from .exceptions import ConfigurationError
 from .logger import get_logger, setup_logger
-from .services import discover, enrichment, history, ingest_watchlist, members, subtitles, watch
+from .services import (
+    discover,
+    enrichment,
+    history,
+    ingest_watchlist,
+    members,
+    reasons,
+    subtitles,
+    watch,
+)
 from .services.enrichment import build_enricher, enrich_films
 from .services.sync import HouseholdSyncReport, SyncReport, build_scraper
 
@@ -483,7 +492,7 @@ def refresh(days, limit, dry_run, yes):
 @cli.command(name="discover")
 def discover_command():
     """
-    Update film suggestions from watch history and watchlists.
+    Update film suggestions and the reasons to watch a film.
 
     Run `screenseeker sync` and `screenseeker refresh` first: suggestions are
     seeded from films TMDB has already matched.
@@ -493,6 +502,7 @@ def discover_command():
 
     with get_session() as session, _build_or_exit(build_enricher, cfg) as enricher:
         report = discover.build(session, enricher)
+        list_failures = reasons.refresh(session)
 
     click.secho(
         f"✅ Matched {report.matched} watched film(s), read {report.films} of your films and "
@@ -501,6 +511,8 @@ def discover_command():
     )
     if report.failures:
         click.secho(f"⚠️  {len(report.failures)} lookup(s) failed", fg="yellow")
+    for failure in list_failures:
+        click.secho(f"⚠️  {failure}", fg="yellow")
 
 
 # ==============================================================================

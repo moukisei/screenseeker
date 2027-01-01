@@ -198,12 +198,12 @@ def backups(db):
     return sorted(p.name for p in db.parent.glob("*.backup*"))
 
 
-HEAD = "d2b7e6f4a815"
+HEAD = "a4c9e1f7b352"
 
 
 def create_all_as_it_was():
     """What init_db built before it ran migrations: no table added since then."""
-    newer = {"subtitle_checks", "subtitle_requests"}
+    newer = {"subtitle_checks", "subtitle_requests", "film_facts"}
     tables = [t for t in Base.metadata.sorted_tables if t.name not in newer]
     Base.metadata.create_all(db_session.engine, tables=tables)
 

@@ -28,7 +28,7 @@ from ..exceptions import ConfigurationError, JobAlreadyRunning, TMDBAPIError
 from ..services import jobs, library
 from ..services import members as member_service
 from ..services import profile as profile_service
-from ..services import watch
+from ..services import reasons, watch
 from ..services.enrichment import build_enricher, rematch_film_by_id, search_tmdb_candidates
 from ..services.models import FilmDetail, OfferOut, poster_url
 from ..services.watch import find_watch_options
@@ -396,6 +396,7 @@ def film_detail(
         "back_href": back_href,
         "back_label": back_label,
         "film": detail,
+        "reasons": reasons.for_films(db, [film_id]).get(film_id, []),
         "base_country": profile["base_country"],
         "rematched": bool(rematched),
         "rematch_error": rematch_error,
@@ -519,6 +520,7 @@ def tonight_view(request: Request, db: DbSession, profile: Profile) -> HTMLRespo
         {
             "picks": picks,
             "marks": marks,
+            "reasons": reasons.for_films(db, [p.film.id for p in picks]),
             "subtitle_language": _subtitle_language(profile),
             "base_country": profile["base_country"],
             "household_size": member_service.count_members(db),

@@ -56,6 +56,12 @@ class SubtitleQuotaError(SubtitleAPIError):
     pass
 
 
+class AcclaimError(ScreenSeekerError):
+    """Raised when a list of favourites or prizes cannot be downloaded or read."""
+
+    pass
+
+
 class DatabaseError(ScreenSeekerError):
     """Raised when database operations fail."""
 

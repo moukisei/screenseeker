@@ -40,6 +40,7 @@
         <div class="picker-modal__poster" id="picker-poster"></div>
         <h2 class="picker-modal__title" id="picker-title"></h2>
         <p class="picker-modal__meta" id="picker-meta"></p>
+        <div class="picker-modal__why" id="picker-why"></div>
         <div class="picker-modal__actions">
           <a id="picker-watch" class="picker-modal__watch" href="#" target="_blank" rel="noopener noreferrer" hidden></a>
           <a id="picker-view" class="picker-modal__view" href="#">View details</a>
@@ -64,6 +65,7 @@
       var posterEl = document.getElementById('picker-poster');
       var titleEl = document.getElementById('picker-title');
       var metaEl = document.getElementById('picker-meta');
+      var whyEl = document.getElementById('picker-why');
       var watchEl = document.getElementById('picker-watch');
       var viewEl = document.getElementById('picker-view');
       var announceEl = document.getElementById('picker-announce');
@@ -116,6 +118,9 @@
         var title = titleLink ? titleLink.textContent.trim() : '';
         titleEl.textContent = title;
         metaEl.textContent = meta ? meta.textContent.replace(/\s+/g, ' ').trim() : '';
+
+        var why = card.querySelector('.card__why');
+        whyEl.replaceChildren(why ? why.content.cloneNode(true) : '');
 
         if (watchLink) {
           watchEl.href = watchLink.href;

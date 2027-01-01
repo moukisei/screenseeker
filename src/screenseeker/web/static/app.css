@@ -53,7 +53,7 @@ code { background: var(--panel); padding: 0 .3em; border-radius: 4px; font-size:
 .brand__logo { display: block; }
 .tagline { margin: 0; color: var(--muted); font-size: .875rem; }
 
-.nav { display: flex; gap: .4rem; }
+.nav { display: flex; flex-wrap: wrap; gap: .4rem; }
 .nav a { text-decoration: none; color: var(--muted); font-size: .82rem; font-weight: 600;
   text-transform: uppercase; letter-spacing: .05em; padding: .4rem .8rem; border-radius: 999px; }
 .nav a:hover { color: var(--text); background: var(--line); }
@@ -380,6 +380,23 @@ button:hover { border-color: var(--muted); }
   flex: 1 1 auto; min-width: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* Two lines are kept on every card, so the badges below stay level. */
+.card__reason {
+  margin: 0; min-height: 2.7em;
+  color: var(--coral-text); font-size: .8rem; font-weight: 600; line-height: 1.35;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+
+/* The reasons to watch a film, in the "Pick for me" window and on its page. */
+.why {
+  list-style: none; margin: .4rem 0 0; padding: .7rem .85rem;
+  display: flex; flex-direction: column; gap: .45rem;
+  background: color-mix(in srgb, var(--coral) 14%, var(--panel)); border-radius: var(--radius);
+  font-size: .88rem; text-align: left;
+}
+.why b, .why span { display: block; }
+.why span { color: var(--muted); font-size: .8rem; }
+
 /* Who wants this, inline with the year/rating/runtime rather than its own
    row - a smaller chip here, the standalone size stays for the filters bar
    and the detail page. */
@@ -591,6 +608,7 @@ button:hover { border-color: var(--muted); }
 }
 .picker-modal__title { margin: .25rem 0 0; font-size: 1.35rem; font-weight: 700; }
 .picker-modal__meta { margin: 0; color: var(--muted); font-size: .875rem; }
+.picker-modal__why { width: 100%; }
 
 .picker-modal__actions {
   display: flex;
@@ -641,6 +659,8 @@ button:hover { border-color: var(--muted); }
 .detail__facts { flex: 1 1 320px; }
 .detail__facts h1 { margin: 0 0 .35rem; font-size: 1.6rem; font-weight: 700; letter-spacing: -.01em; }
 .detail__meta, .detail__checked { color: var(--muted); font-size: .875rem; margin: .25rem 0; }
+.detail__why { margin: .9rem 0 0; font-size: 1rem; }
+.detail .why { max-width: 32rem; }
 .detail__overview { max-width: 62ch; }
 .warn { color: var(--warn); }
 

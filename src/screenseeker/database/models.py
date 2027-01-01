@@ -422,6 +422,28 @@ class SubtitleRequests(Base):
     count: Mapped[int] = Column(Integer, nullable=False, default=0)
 
 
+class FilmFact(Base):
+    """
+    One line of a public list: this person chose the film, or it won this prize.
+
+    Each list is replaced as a whole. Lines name films nobody here lists too, so
+    a film added tomorrow has its reasons at once.
+    """
+
+    __tablename__ = "film_facts"
+
+    id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=True)
+    source: Mapped[str] = Column(String, nullable=False)  # A key of reasons.SOURCES
+    # A line names its film by TMDB id, or else by title, year and directors.
+    tmdb_id: Mapped[Optional[int]] = Column(Integer, nullable=True, index=True)
+    title_key: Mapped[Optional[str]] = Column(String, nullable=True, index=True)
+    year: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    directors: Mapped[Optional[str]] = Column(String, nullable=True)
+    who: Mapped[Optional[str]] = Column(String, nullable=True)
+    prize: Mapped[Optional[str]] = Column(String, nullable=True)  # Wikidata id
+    fetched_at: Mapped[datetime] = Column(DateTime, nullable=False)
+
+
 # A job in one of these statuses owns its kind.
 ACTIVE_JOB_STATUSES = ("queued", "running")
 
