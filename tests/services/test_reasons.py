@@ -95,15 +95,15 @@ def test_two_reasons_at_most_and_never_two_prizes(test_session, household):
     for prize in (DIRECTOR, PALME):
         fact(test_session, "won", tmdb_id=1, prize=prize)
     assert texts(test_session, film) == [
-        "Directed by Martin Scorsese",
         "Won the Palme d’Or in Cannes",
+        "Directed by Martin Scorsese",
     ]
 
     for number in range(5):
         ballot(test_session, f"Director {number}")
     assert texts(test_session, film) == [
         "In the ten favourites of 5 directors",
-        "Directed by Martin Scorsese",
+        "Won the Palme d’Or in Cannes",
     ]
 
 
@@ -245,6 +245,25 @@ def test_the_audience_prize_is_not_one_of_the_big_prizes(test_session, household
     film = listed(test_session)
     fact(test_session, "won", tmdb_id=1, prize="Q39087364")
     assert texts(test_session, film) == ["Won the audience prize in Toronto"]
+
+
+def test_directors_then_viewers_then_actors_follow_the_critics(test_session, household):
+    film = listed(test_session, directors=["Martin Scorsese"], actors=["Brad Pitt"])
+    film.vote_average, film.vote_count = 8.2, 5000
+    for number in (2, 3):
+        rated(test_session, household, f"Film {number}", 5, number, actors=["Brad Pitt"])
+    assert texts(test_session, film) == ["Rated 8.2 by 5,000 viewers", "With Brad Pitt"]
+
+    rated(test_session, household, "GoodFellas", 5, 4, directors=["Martin Scorsese"])
+    assert texts(test_session, film) == [
+        "Directed by Martin Scorsese",
+        "Rated 8.2 by 5,000 viewers",
+    ]
+    fact(test_session, "cahiers", title_key="ragingbull", year=1981, directors="Scorsese", place=8)
+    assert texts(test_session, film) == [
+        "Number 8 in Cahiers du Cinéma’s top 10 of 1981",
+        "Directed by Martin Scorsese",
+    ]
 
 
 class TestRefresh:

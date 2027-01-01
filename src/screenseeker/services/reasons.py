@@ -346,11 +346,11 @@ def for_films(session: Session, film_ids: list[int]) -> dict[int, list[Reason]]:
 
         reasons = (
             _loved_by_someone(film, directors, facts, people),
-            _director(film, directors, people),
             _prize(facts),
             _critics(facts),
-            _actor(film, actors, people),
+            _director(film, directors, people),
             _viewers(film, facts),
+            _actor(film, actors, people),
         )
         if best := [reason for reason in reasons if reason][:MAX_REASONS]:
             found[film.id] = best
