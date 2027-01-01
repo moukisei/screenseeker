@@ -56,6 +56,7 @@ class Film(Base):
     poster_path: Mapped[Optional[str]] = Column(String, nullable=True)  # TMDB path, not a full URL
     overview: Mapped[Optional[str]] = Column(Text, nullable=True)
     vote_average: Mapped[Optional[float]] = Column(Float, nullable=True)
+    vote_count: Mapped[Optional[int]] = Column(Integer, nullable=True)
     runtime: Mapped[Optional[int]] = Column(Integer, nullable=True)  # Minutes; null until enriched
 
     # Match metadata
@@ -424,7 +425,7 @@ class SubtitleRequests(Base):
 
 class FilmFact(Base):
     """
-    One line of a public list: this person chose the film, or it won this prize.
+    One line of a public list: who chose the film, or what it won.
 
     Each list is replaced as a whole. Lines name films nobody here lists too, so
     a film added tomorrow has its reasons at once.
@@ -441,6 +442,7 @@ class FilmFact(Base):
     directors: Mapped[Optional[str]] = Column(String, nullable=True)
     who: Mapped[Optional[str]] = Column(String, nullable=True)
     prize: Mapped[Optional[str]] = Column(String, nullable=True)  # Wikidata id
+    place: Mapped[Optional[int]] = Column(Integer, nullable=True)  # On a critics' list
     fetched_at: Mapped[datetime] = Column(DateTime, nullable=False)
 
 

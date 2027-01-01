@@ -198,7 +198,7 @@ def backups(db):
     return sorted(p.name for p in db.parent.glob("*.backup*"))
 
 
-HEAD = "a4c9e1f7b352"
+HEAD = "b8d2f5a07c64"
 
 
 def create_all_as_it_was():

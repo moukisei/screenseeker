@@ -1,5 +1,6 @@
 """
-Reasons to watch a film: who loves it, whose work it is, what it won.
+Reasons to watch a film: who loves it, whose work it is, what it won and how it
+was received.
 
 `refresh` downloads the lists, from the discover job. `for_films` only reads,
 and gives each film at most two reasons of different kinds, the best first. A
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from ..database.models import DiscoverSeed, Film, FilmFact, Member, WatchedFilm
 from ..enrichers import acclaim
-from ..enrichers.acclaim import PRIZES, film_key, name_words, person_key
+from ..enrichers.acclaim import AUDIENCE_PRIZE, PRIZES, film_key, name_words, person_key
 from ..enrichers.matching import DOUBTFUL_MATCHES
 from ..exceptions import AcclaimError
 from ..logger import get_logger
@@ -27,11 +28,15 @@ logger = get_logger(__name__)
 
 BALLOTS, CLOSET = "ballots", "closet"
 WON, NOMINATED = "won", "nominated"
+GREATEST, BEST_OF_YEAR, CAHIERS = "greatest", "best_of_year", "cahiers"
 SOURCES: dict[str, Callable[[], list[acclaim.Fact]]] = {
     BALLOTS: acclaim.fetch_ballots,
     CLOSET: acclaim.fetch_closet,
     WON: acclaim.fetch_prizes_won,
     NOMINATED: acclaim.fetch_prize_nominations,
+    GREATEST: acclaim.fetch_greatest,
+    BEST_OF_YEAR: acclaim.fetch_best_of_years,
+    CAHIERS: acclaim.fetch_cahiers,
 }
 
 REFRESH_DAYS = 7
@@ -42,6 +47,9 @@ ACTOR_FILMS = 2
 # So many directors choosing a film says something even if we know none of them.
 MANY_DIRECTORS = 5
 MAX_REASONS = 2
+# A rating on TMDB counts from here, once enough people gave one.
+ACCLAIMED_FROM = 8.0
+ENOUGH_VOTES = 1000
 
 # Two people share this name, and TMDB's most famous one is the actor. The
 # Criterion Closet's guest is the director.
@@ -268,6 +276,34 @@ def _prize(facts: dict[str, list[FilmFact]]) -> Optional[Reason]:
     return None
 
 
+def _critics(facts: dict[str, list[FilmFact]]) -> Optional[Reason]:
+    def best(source: str) -> Optional[FilmFact]:
+        return min(facts[source], key=lambda fact: fact.place or 0, default=None)
+
+    if fact := best(GREATEST):
+        return Reason(
+            "Among the 100 greatest films of all time",
+            f"Number {fact.place} in Sight and Sound’s 2022 critics’ poll",
+        )
+    if fact := best(BEST_OF_YEAR):
+        return Reason(
+            f"Among critics’ best films of {fact.year}",
+            f"Number {fact.place} in Sight and Sound’s poll",
+        )
+    if fact := best(CAHIERS):
+        return Reason(f"Number {fact.place} in Cahiers du Cinéma’s top 10 of {fact.year}")
+    return None
+
+
+def _viewers(film: Film, facts: dict[str, list[FilmFact]]) -> Optional[Reason]:
+    if any(fact.prize == AUDIENCE_PRIZE for fact in facts[WON]):
+        return Reason("Won the audience prize in Toronto")
+    rating, votes = film.vote_average or 0, film.vote_count or 0
+    if rating >= ACCLAIMED_FROM and votes >= ENOUGH_VOTES:
+        return Reason(f"Rated {rating:.1f} by {votes:,} viewers", "On TMDB")
+    return None
+
+
 def for_films(session: Session, film_ids: list[int]) -> dict[int, list[Reason]]:
     """
     The reasons per film. A fixed number of queries, however many films.
@@ -312,7 +348,9 @@ def for_films(session: Session, film_ids: list[int]) -> dict[int, list[Reason]]:
             _loved_by_someone(film, directors, facts, people),
             _director(film, directors, people),
             _prize(facts),
+            _critics(facts),
             _actor(film, actors, people),
+            _viewers(film, facts),
         )
         if best := [reason for reason in reasons if reason][:MAX_REASONS]:
             found[film.id] = best

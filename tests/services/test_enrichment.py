@@ -44,6 +44,7 @@ def create_test_tmdb_movie(tmdb_id=123, title="Test Movie", year=2020, runtime=1
         poster_path="/test.jpg",
         backdrop_path=None,
         vote_average=8.5,
+        vote_count=1200,
         popularity=100.0,
         runtime=runtime,
     )
@@ -77,6 +78,7 @@ class TestUpdateFilmFromEnrichment:
         assert updated_film.tmdb_title == "New Title"
         assert updated_film.match_confidence == "exact"
         assert updated_film.runtime == 100
+        assert updated_film.vote_count == 1200
 
     def test_two_rows_with_one_tmdb_id_are_merged(self, test_session):
         """

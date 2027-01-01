@@ -1,9 +1,11 @@
 """
-Who chose a film and what it won, from three public lists.
+Who chose a film and what it won, from public lists.
 
 - Directors' ten favourite films, from Sight and Sound's 2022 poll.
 - What directors and actors took from the Criterion Closet.
 - Prizes, from Wikidata.
+- The critics' 100 greatest films and best films of each year, from Sight and
+  Sound, and the yearly top 10 of Cahiers du Cinéma, from Wikipedia.
 
 Whole lists are downloaded and compared with the library here, so none of these
 sites learns what the household wants to watch. The lists are not ours to
@@ -18,6 +20,8 @@ import unicodedata
 from typing import Callable, Iterable, NamedTuple, Optional
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 from ..exceptions import AcclaimError
 from .matching import title_key
@@ -27,6 +31,9 @@ CLOSET_URL = (
     "https://raw.githubusercontent.com/suoken/criterion-collection-stats/main"
     "/exports/picks_flat.csv"
 )
+YEARLY_URL = "https://raw.githubusercontent.com/ssitari/SightSoundAnnualPolls/main/data/"
+CAHIERS_URL = "https://en.wikipedia.org/w/index.php"
+CAHIERS_PAGE = "Cahiers du Cinéma's Annual Top 10 Lists"
 WIKIDATA_URL = "https://query.wikidata.org/sparql"
 
 # Far above the size of any of the lists, which are about 1 MB.
@@ -85,6 +92,11 @@ PRIZES = {
     "Q487136": Prize("the Oscar for Best Makeup", True),
 }
 
+# Voted by the public in Toronto, so not one of the prizes above.
+AUDIENCE_PRIZE = "Q39087364"
+
+GREATEST = 100  # The poll names this many; files list every film with a vote.
+
 # Letters that do not come apart into a plain letter and an accent.
 _LETTERS = str.maketrans({"ł": "l", "ø": "o", "ı": "i", "đ": "d", "ß": "ss", "æ": "ae"})
 # The poll abbreviates what every other list spells out.
@@ -99,7 +111,8 @@ class Fact(NamedTuple):
     year: Optional[int] = None
     directors: Optional[str] = None
     who: Optional[str] = None  # The person who chose the film.
-    prize: Optional[str] = None  # A key of PRIZES.
+    prize: Optional[str] = None  # A key of PRIZES, or AUDIENCE_PRIZE.
+    place: Optional[int] = None  # On a critics' list. `year` is then the list's year.
 
 
 def film_key(title: str) -> str:
@@ -176,6 +189,90 @@ def parse_closet(text: str) -> list[Fact]:
     ]
 
 
+def parse_greatest(text: str) -> list[Fact]:
+    """The critics' poll, from the same file as the directors' ballots."""
+    films = json.loads(text)["films"]
+    votes = [film["cv"] for film in films]
+    places = [1 + sum(other > count for other in votes) for count in votes]
+    return [
+        Fact(
+            title_key=film_key(film["t"]),
+            year=_year(film["y"]),
+            directors=film["d"],
+            place=place,
+        )
+        for film, place in zip(films, places, strict=True)
+        if place <= GREATEST
+    ]
+
+
+def parse_year(text: str) -> list[Fact]:
+    """The 50 best films of one year. The others in the file have no place."""
+    poll = json.loads(text)
+    return [
+        Fact(
+            title_key=film_key(film["t"]),
+            year=int(poll["year"]),
+            directors=film["d"],
+            place=int(film["r"]),
+        )
+        for film in poll["films"]
+        if film.get("r")
+    ]
+
+
+def _plain(wikitext: str) -> str:
+    """What a reader sees of a table cell: no link targets, notes or cell options."""
+    text = re.sub(r"<ref[^>]*/>|<ref.*?</ref>|<[^>]+>", "", wikitext, flags=re.S)
+    text = re.sub(r"\[\[(?:[^]|]*\|)?([^]]*)\]\]", r"\1", text)
+    return re.sub(r"^\s*(?:\w+\s*=\s*\S+\s*)+\|", "", text).strip()
+
+
+def parse_cahiers(text: str) -> list[Fact]:
+    """
+    The yearly lists out of the page's source.
+
+    A film has its rank in a header cell, then an English and an original title,
+    or one title across both columns, then the directors. Each title is a line of
+    its own, as either can be the one we know the film by.
+    """
+    facts = []
+    year: Optional[int] = None
+    place, sharing = 0, 0  # The rank, and how many more rows it spans: ties share one.
+    for row in re.split(r"\n\|-[^\n]*", text):
+        if heading := re.search(r"^!\s*colspan[^|]*\|\s*(\w[^\n<]*)", row, flags=re.M):
+            # "2010s" heads the best of a decade, which is another list.
+            name = heading.group(1).strip()
+            year = int(name) if re.fullmatch(r"\d{4}", name) else None
+            continue
+        if rank := re.match(r"\s*!([^\n]*?)(\d+)\.?[ \t]*\n", row):
+            place = int(rank.group(2))
+            span = re.search(r"rowspan\D*(\d+)", rank.group(1))
+            sharing = int(span.group(1)) - 1 if span else 0
+            row = row[rank.end() - 1 :]
+        elif sharing:
+            sharing -= 1
+        else:
+            continue
+        if year is None:
+            continue
+        cells = [c for c in re.split(r"\n\||\|\|", row) if c.strip()]
+        columns = 1 if "colspan" in cells[0] else 2
+        if len(cells) <= columns:
+            continue
+        for cell in cells[:columns]:
+            for title in re.findall(r"''+(.+?)''+", _plain(cell)):
+                facts.append(
+                    Fact(
+                        title_key=film_key(title),
+                        year=year,
+                        directors=_plain(cells[columns]),
+                        place=place,
+                    )
+                )
+    return facts
+
+
 def parse_prizes(text: str) -> list[Fact]:
     return [
         Fact(tmdb_id=int(row["film"]), prize=row["prize"].rsplit("/", 1)[-1])
@@ -199,12 +296,20 @@ def _prize_query(relation: str, prizes: Iterable[str]) -> str:
 # ==============================================================================
 
 
+def _http() -> requests.Session:
+    """Wikidata in particular is now and then too busy for a moment."""
+    session = requests.Session()
+    busy = Retry(total=3, backoff_factor=2, status_forcelist=(429, 502, 503, 504))
+    session.mount("https://", HTTPAdapter(max_retries=busy))
+    return session
+
+
 def _download(url: str, params: Optional[dict] = None) -> str:
     headers = {"User-Agent": "ScreenSeeker/1.0"}
-    if params:
+    if url == WIKIDATA_URL:
         headers["Accept"] = "text/csv"
     try:
-        with requests.get(url, params=params, headers=headers, timeout=60, stream=True) as response:
+        with _http().get(url, params=params, headers=headers, timeout=60, stream=True) as response:
             if response.status_code != 200:
                 raise AcclaimError(f"The list answered {response.status_code}")
             body = bytearray()
@@ -217,7 +322,7 @@ def _download(url: str, params: Optional[dict] = None) -> str:
     return body.decode("utf-8-sig", errors="replace")
 
 
-def _read(parse: Callable[[str], list[Fact]], url: str, params: Optional[dict] = None):
+def _read[T](parse: Callable[[str], list[T]], url: str, params: Optional[dict] = None) -> list[T]:
     text = _download(url, params)
     try:
         return parse(text)
@@ -229,12 +334,29 @@ def fetch_ballots() -> list[Fact]:
     return _read(parse_ballots, BALLOTS_URL)
 
 
+def fetch_greatest() -> list[Fact]:
+    return _read(parse_greatest, BALLOTS_URL)
+
+
+def fetch_best_of_years() -> list[Fact]:
+    years = _read(
+        lambda text: [int(y["year"]) for y in json.loads(text)], f"{YEARLY_URL}years.json"
+    )
+    return [fact for y in years for fact in _read(parse_year, f"{YEARLY_URL}network-{y}.json")]
+
+
+def fetch_cahiers() -> list[Fact]:
+    return _read(parse_cahiers, CAHIERS_URL, {"title": CAHIERS_PAGE, "action": "raw"})
+
+
 def fetch_closet() -> list[Fact]:
     return _read(parse_closet, CLOSET_URL)
 
 
 def fetch_prizes_won() -> list[Fact]:
-    return _read(parse_prizes, WIKIDATA_URL, {"query": _prize_query("P166", PRIZES)})
+    return _read(
+        parse_prizes, WIKIDATA_URL, {"query": _prize_query("P166", [*PRIZES, AUDIENCE_PRIZE])}
+    )
 
 
 def fetch_prize_nominations() -> list[Fact]:

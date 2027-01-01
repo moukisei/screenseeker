@@ -208,6 +208,45 @@ def test_a_doubtful_match_has_no_reason(test_session, household):
     assert texts(test_session, film) == []
 
 
+def test_critics_come_after_prizes_and_before_actors(test_session, household):
+    film = listed(test_session, directors=["Martin Scorsese"], actors=["Brad Pitt"])
+    for number in (2, 3):
+        rated(test_session, household, f"Film {number}", 5, number, actors=["Brad Pitt"])
+    line = {"title_key": "ragingbull", "directors": "Martin Scorsese"}
+    fact(test_session, "cahiers", year=1981, place=8, **line)
+    assert texts(test_session, film) == [
+        "Number 8 in Cahiers du Cinéma’s top 10 of 1981",
+        "With Brad Pitt",
+    ]
+    fact(test_session, "best_of_year", year=1981, place=2, **line)
+    assert texts(test_session, film)[0] == "Among critics’ best films of 1981"
+    fact(test_session, "greatest", year=1980, place=40, **line)
+    assert texts(test_session, film)[0] == "Among the 100 greatest films of all time"
+    fact(test_session, "won", tmdb_id=1, prize=DIRECTOR)
+    assert texts(test_session, film) == [
+        "Won the Oscar for Best Director",
+        "Among the 100 greatest films of all time",
+    ]
+
+
+@pytest.mark.parametrize(
+    "rating, votes, expected",
+    [(8.44, 32100, ["Rated 8.4 by 32,100 viewers"]), (10, 3, []), (7.9, 9000, []), (9, None, [])],
+)
+def test_viewers_count_when_there_are_enough_of_them(
+    test_session, household, rating, votes, expected
+):
+    film = listed(test_session)
+    film.vote_average, film.vote_count = rating, votes
+    assert texts(test_session, film) == expected
+
+
+def test_the_audience_prize_is_not_one_of_the_big_prizes(test_session, household):
+    film = listed(test_session)
+    fact(test_session, "won", tmdb_id=1, prize="Q39087364")
+    assert texts(test_session, film) == ["Won the audience prize in Toronto"]
+
+
 class TestRefresh:
     @pytest.fixture
     def sources(self, monkeypatch):

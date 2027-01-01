@@ -312,6 +312,7 @@ class TMDBEnricher(BaseEnricher):
             poster_path=movie_data.get("poster_path"),
             backdrop_path=movie_data.get("backdrop_path"),
             vote_average=movie_data.get("vote_average"),
+            vote_count=movie_data.get("vote_count"),
             popularity=movie_data.get("popularity"),
             # Present only on the details endpoint, so null when this is parsed
             # from a search result rather than a details fetch.
