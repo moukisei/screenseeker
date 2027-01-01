@@ -72,10 +72,14 @@ film's page show up to two, of different kinds, in this order:
    somebody in the household gave one of their films 4 or more, an actor when two
    of their films got that. A film in the ten favourites of five directors or more
    counts too.
-2. **Same director** as a film rated 4 or more.
-3. **Prizes** — the biggest one: Oscars, main festivals, Césars, BAFTAs, Golden
+2. **Prizes** — the biggest one: Oscars, main festivals, Césars, BAFTAs, Golden
    Globes, Goyas and European Film Awards. A prize won comes before a nomination.
-4. **Same actor** as two films rated 4 or more, whatever the role.
+3. **Loved by critics** — among Sight and Sound's 100 greatest films or its best
+   50 of a year since 2021, or in the yearly top 10 of Cahiers du Cinéma.
+4. **Same director** as a film rated 4 or more.
+5. **Loved by viewers** — the audience prize in Toronto, or 8 or more on TMDB from
+   at least 1,000 votes.
+6. **Same actor** as two films rated 4 or more, whatever the role.
 
 A film with none of these shows no reason.
 
@@ -86,6 +90,8 @@ sites are never told which films you list. The lists are not in this repository:
 - Directors' favourites: [Sight and Sound's 2022 poll](https://www.bfi.org.uk/sight-and-sound/greatest-films-all-time),
   as collected by [SightSoundNetwork](https://github.com/ssitari/SightSoundNetwork).
 - Criterion Closet: [criterion-collection-stats](https://github.com/suoken/criterion-collection-stats).
+- Critics: the same poll, [SightSoundAnnualPolls](https://github.com/ssitari/SightSoundAnnualPolls)
+  and Wikipedia's [Cahiers du Cinéma page](https://en.wikipedia.org/wiki/Cahiers_du_Cin%C3%A9ma%27s_Annual_Top_10_Lists).
 - Prizes: [Wikidata](https://www.wikidata.org).
 
 Barack Obama's list is kept by hand in `src/screenseeker/services/obama.py`; add each

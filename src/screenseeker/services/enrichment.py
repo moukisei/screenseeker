@@ -203,6 +203,7 @@ def _apply_tmdb_fields(film: Film, tmdb_movie) -> None:
     film.poster_path = tmdb_movie.poster_path
     film.overview = tmdb_movie.overview
     film.vote_average = tmdb_movie.vote_average
+    film.vote_count = tmdb_movie.vote_count
     film.runtime = tmdb_movie.runtime
 
 
@@ -234,6 +235,7 @@ def _forget_match(session: Session, film: Film) -> Film:
     film.poster_path = None
     film.overview = None
     film.vote_average = None
+    film.vote_count = None
     film.runtime = None
     film.year_mismatch = False
     film.match_confidence = "none"

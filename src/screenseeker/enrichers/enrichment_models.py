@@ -44,6 +44,7 @@ class TMDBMovieInfo(BaseModel):
     poster_path: Optional[str] = Field(None, description="TMDB poster path")
     backdrop_path: Optional[str] = Field(None, description="TMDB backdrop path")
     vote_average: Optional[float] = Field(None, description="TMDB vote average")
+    vote_count: Optional[int] = Field(None, description="How many people voted on TMDB")
     popularity: Optional[float] = Field(None, description="TMDB popularity score")
     runtime: Optional[int] = Field(None, description="Runtime in minutes")
 
